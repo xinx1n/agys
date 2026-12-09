@@ -144,25 +144,24 @@ func (s Session) HumanSize() string {
 	}
 }
 
-// HumanAge formats LastModified relative to now.
-func (s Session) HumanAge(now time.Time) string {
-	if s.Raw.LastModified.IsZero() {
+// FormatSessionTime formats a timestamp cleanly: HH:MM for today, MM-DD for the same year, and YYYY-MM-DD for other years.
+func FormatSessionTime(t, now time.Time) string {
+	if t.IsZero() {
 		return "-"
 	}
-	d := now.Sub(s.Raw.LastModified)
-	if d < 0 {
-		d = 0
+	lt := t.In(now.Location())
+	y1, m1, d1 := lt.Date()
+	y2, m2, d2 := now.Date()
+	if y1 == y2 && m1 == m2 && d1 == d2 {
+		return lt.Format("15:04")
 	}
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	default:
-		return s.Raw.LastModified.Format("2006-01-02")
+	if y1 == y2 {
+		return lt.Format("01-02")
 	}
+	return lt.Format("2006-01-02")
+}
+
+// HumanAge formats LastModified as an exact local time/date string.
+func (s Session) HumanAge(now time.Time) string {
+	return FormatSessionTime(s.Raw.LastModified, now)
 }

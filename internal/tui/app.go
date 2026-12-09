@@ -1349,18 +1349,25 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 	}
 
 	rightText := fmt.Sprintf("%d 条", len(g.Sessions))
-	if g.ParentDir != "" {
-		maxParent := max(10, contentW/3)
-		rightText += " · " + truncateWidth(g.ParentDir, maxParent)
-	}
 	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightText)
 	rightW := lipgloss.Width(rightPart)
 
 	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + 2 + lipgloss.Width(secDot)
-	nameMaxW := max(10, contentW-fixedLeft-rightW-2)
+	availLeft := max(10, contentW-fixedLeft-rightW-2)
+
+	parentPart := ""
+	nameMaxW := availLeft
+	if g.ParentDir != "" && availLeft >= 24 {
+		parentMaxW := min(max(8, availLeft/2), 36)
+		nameMaxW = max(10, availLeft-parentMaxW-2)
+		if nameW := lipgloss.Width(g.Name); nameW < nameMaxW {
+			parentMaxW = max(parentMaxW, availLeft-nameW-2)
+		}
+		parentPart = bgStr("  ", bg, selected) + withBg(m.theme.MutedText, bg, selected).Render(truncateWidth(g.ParentDir, parentMaxW))
+	}
 	nameStr := nameStyle.Render(truncateWidth(g.Name, nameMaxW))
 
-	left := prefix + withBg(m.theme.MutedText, bg, selected).Render(chevron) + bgStr(" ", bg, selected) + pinIcon + nameStr + bgStr("  ", bg, selected) + secDot
+	left := prefix + withBg(m.theme.MutedText, bg, selected).Render(chevron) + bgStr(" ", bg, selected) + pinIcon + nameStr + bgStr("  ", bg, selected) + secDot + parentPart
 	gap := max(1, contentW-lipgloss.Width(left)-rightW)
 	line := left + bgStr(strings.Repeat(" ", gap), bg, selected) + rightPart
 	if pad := contentW - lipgloss.Width(line); pad > 0 {
@@ -1369,26 +1376,11 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 	return line
 }
 
-func compactAge(t time.Time, now time.Time) string {
-	if t.IsZero() {
-		return "-"
+func formatRightMeta(dateStr, sizeStr string) string {
+	if len(dateStr) <= 5 {
+		return fmt.Sprintf("%5s  %6s", dateStr, sizeStr)
 	}
-	d := now.Sub(t)
-	if d < 0 {
-		d = 0
-	}
-	switch {
-	case d < time.Minute:
-		return "now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
-	default:
-		return t.Format("01-02")
-	}
+	return fmt.Sprintf("%s  %6s", dateStr, sizeStr)
 }
 
 func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW int, now time.Time) string {
@@ -1425,7 +1417,7 @@ func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW
 		tagStr += bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render("改目录")
 	}
 
-	rightMeta := fmt.Sprintf("%s · %s", compactAge(s.Raw.LastModified, now), s.HumanSize())
+	rightMeta := formatRightMeta(s.HumanAge(now), s.HumanSize())
 	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightMeta)
 	rightW := lipgloss.Width(rightPart)
 
@@ -1458,7 +1450,7 @@ func (m Model) renderFlatCard(s model.Session, selected bool, contentW int, now 
 	if s.IsRunning {
 		icon += withBg(lipgloss.NewStyle().Foreground(m.theme.Success), bg, selected).Render("● ")
 	}
-	rightMeta := fmt.Sprintf("%s · %s", s.HumanAge(now), s.HumanSize())
+	rightMeta := formatRightMeta(s.HumanAge(now), s.HumanSize())
 	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightMeta)
 	rightW := lipgloss.Width(rightPart)
 
@@ -1568,10 +1560,6 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 	lines = append(lines, m.theme.MutedText.Render("Space/Enter 折叠展开 · y 复制目录 · o 打开 · g 分区 · d 迁目录"))
 
 	maxLines := max(2, outerH-2)
-	secHint := m.theme.MutedText.Render("r 重命名 · p 置顶 · o 打开 · x 压缩/删除")
-	if len(lines)+2 <= maxLines {
-		lines = append(lines, "", secHint)
-	}
 	if len(lines) > maxLines {
 		lines = lines[:maxLines]
 	}

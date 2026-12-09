@@ -108,3 +108,26 @@ func TestParseQueryIgnoresBarePrefixes(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatSessionTime(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 9, 15, 30, 0, 0, loc)
+
+	cases := []struct {
+		name string
+		ts   time.Time
+		want string
+	}{
+		{"zero", time.Time{}, "-"},
+		{"today", time.Date(2026, 12, 9, 9, 5, 0, 0, loc), "09:05"},
+		{"yesterday", time.Date(2026, 12, 8, 22, 15, 0, 0, loc), "12-08"},
+		{"same_year", time.Date(2026, 3, 4, 10, 0, 0, 0, loc), "03-04"},
+		{"prior_year", time.Date(2025, 11, 20, 18, 0, 0, 0, loc), "2025-11-20"},
+	}
+
+	for _, tc := range cases {
+		if got := FormatSessionTime(tc.ts, now); got != tc.want {
+			t.Fatalf("%s: FormatSessionTime = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

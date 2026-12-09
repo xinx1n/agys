@@ -51,27 +51,9 @@ func (g ProjectGroup) HumanSize() string {
 	}
 }
 
-// HumanAge formats LatestModified relative to now.
+// HumanAge formats LatestModified as an exact local time/date string.
 func (g ProjectGroup) HumanAge(now time.Time) string {
-	if g.LatestModified.IsZero() {
-		return "-"
-	}
-	d := now.Sub(g.LatestModified)
-	if d < 0 {
-		d = 0
-	}
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	default:
-		return g.LatestModified.Format("2006-01-02")
-	}
+	return FormatSessionTime(g.LatestModified, now)
 }
 
 // BuildProjectGroups groups sessions by EffectiveDir and sorts groups according to sortField.
