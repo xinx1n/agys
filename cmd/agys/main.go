@@ -50,6 +50,7 @@ func newRootCmd() *cobra.Command {
 		newSearchCmd(),
 		newPathCmd(),
 		newTagCmd(),
+		newRollbackCmd(),
 		newConfigCmd(),
 	)
 	return root
@@ -124,8 +125,6 @@ func runTUI(includeApp bool, sectionID, dirFile string) error {
 	switch launch.Kind {
 	case tui.LaunchResume:
 		return agy.ExecResume(launch.ID, launch.WorkDir, launch.AddDir)
-	case tui.LaunchHandoff:
-		return agy.ExecHandoff(launch.WorkDir, launch.Title, launch.ID, launch.OldDir, launch.Note)
 	}
 	return nil
 }
@@ -467,6 +466,59 @@ agys() {
 	})
 
 	return cfgCmd
+}
+
+func newRollbackCmd() *cobra.Command {
+	var flagLatest bool
+	cmd := &cobra.Command{
+		Use:   "rollback [backup-id]",
+		Short: "列出或回滚原地迁移目录前的自动备份",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfgDir, err := config.ConfigDir()
+			if err != nil {
+				return err
+			}
+			backupRoot := filepath.Join(cfgDir, "backups")
+			backups, err := agy.ListBackups(backupRoot)
+			if err != nil {
+				return err
+			}
+			if len(args) == 0 && !flagLatest {
+				if len(backups) == 0 {
+					fmt.Println("暂无目录迁移备份记录。")
+					return nil
+				}
+				for _, b := range backups {
+					fmt.Printf("%-26s  %s  %d条  %s -> %s\n",
+						b.BackupID,
+						b.CreatedAt.Local().Format("2006-01-02 15:04:05"),
+						len(b.SessionIDs),
+						config.ContractHome(b.OldDir),
+						config.ContractHome(b.NewDir),
+					)
+				}
+				return nil
+			}
+			targetID := ""
+			if flagLatest {
+				if len(backups) == 0 {
+					return fmt.Errorf("暂无可回滚的备份")
+				}
+				targetID = backups[0].BackupID
+			} else {
+				targetID = args[0]
+			}
+			m, err := agy.RollbackBackup(backupRoot, targetID)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("✓ 已回滚备份 %s (%d 条会话恢复至 %s)\n", m.BackupID, len(m.SessionIDs), config.ContractHome(m.OldDir))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&flagLatest, "latest", false, "回滚最近一次备份")
+	return cmd
 }
 
 func resolveSessionID(cfg *config.Config, prefix string) (string, error) {

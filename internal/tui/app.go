@@ -22,7 +22,6 @@ type LaunchKind int
 const (
 	LaunchNone LaunchKind = iota
 	LaunchResume
-	LaunchHandoff
 )
 
 // LaunchAction carries parameters for exec-ing agy after restoring the terminal.
@@ -31,9 +30,6 @@ type LaunchAction struct {
 	ID      string
 	WorkDir string
 	AddDir  string
-	Title   string
-	OldDir  string
-	Note    string
 }
 
 type tabItem struct {
@@ -1658,6 +1654,7 @@ func (m Model) renderFooter() string {
 			{"y", "路径"},
 			{"c", "cd"},
 			{"o", "打开"},
+			{"d", "迁目录"},
 			{"m", "时间线"},
 			{"z", "全折叠"},
 			{"R", "刷新"},

@@ -750,3 +750,73 @@ func TestSearchFocusSetsIMECursorPosition(t *testing.T) {
 		t.Fatalf("expected CJK '中文' (4 cells) to advance cursor by 4 cols, got col0=%d col1=%d", col0, col1)
 	}
 }
+
+func TestDirModalRelocateAndBatchUI(t *testing.T) {
+	cfgDir := t.TempDir()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	cfg := config.DefaultConfig()
+	now := time.Now()
+	sessions := model.BuildSessions([]agy.RawSession{
+		{
+			ID:             "s1",
+			Title:          "Session 1",
+			WorkspacePaths: []string{"/Users/demo/work/proj-a"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      5,
+		},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	m := Model{
+		cfg:         cfg,
+		metaStore:   st,
+		theme:       DefaultTheme(),
+		width:       120,
+		height:      36,
+		collapsed:   make(map[string]bool),
+		excerpts:    make(map[string]string),
+		filter:      model.FilterState{GroupByProject: true},
+		allSessions: sessions,
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+
+	// 1. On session without override: Mode 1 should show [1] 原地迁移, [2] 逻辑映射, NO [3], NO Handoff
+	(&m).openDirModal()
+	m.dirModal.Mode = 1
+	m.dirModal.ChosenDir = "/tmp"
+	v1, _ := m.renderDirModal()
+	if !strings.Contains(v1, "原地迁移目录") || !strings.Contains(v1, "仅逻辑映射") {
+		t.Fatalf("expected relocate and logical override options, got:\n%s", v1)
+	}
+	if strings.Contains(v1, "清除逻辑映射") || strings.Contains(v1, "Handoff") {
+		t.Fatalf("expected no clear-override (when unset) and no Handoff, got:\n%s", v1)
+	}
+
+	// 2. When HasOverride is true, [3] 清除逻辑映射 appears
+	m.dirModal.HasOverride = true
+	v2, _ := m.renderDirModal()
+	if !strings.Contains(v2, "清除逻辑映射") {
+		t.Fatalf("expected clear-override option when HasOverride=true, got:\n%s", v2)
+	}
+
+	// 3. On Project Group Header: opens batch relocate
+	m.activeModal = modalNone
+	m.cursor = 0 // group header
+	(&m).openDirModal()
+	if !m.dirModal.IsBatch || len(m.dirModal.SessionIDs) != 1 {
+		t.Fatalf("expected batch relocate on group header, got isBatch=%v ids=%v", m.dirModal.IsBatch, m.dirModal.SessionIDs)
+	}
+	m.dirModal.Mode = 1
+	vBatch, _ := m.renderDirModal()
+	if !strings.Contains(vBatch, "批量原地迁移目录") {
+		t.Fatalf("expected batch relocate option, got:\n%s", vBatch)
+	}
+}

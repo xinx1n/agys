@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
 	"github.com/xinx1n/agys/internal/model"
 	"github.com/xinx1n/agys/internal/store"
@@ -511,13 +513,15 @@ func (m Model) renderFilterModal() string {
 	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
-// --- Directory Override & Handoff Modal ---
+// --- Directory Relocate / Logical Override Modal ---
 
 type dirModalState struct {
-	SessionID   string
+	IsBatch     bool
+	SessionIDs  []string
 	Title       string
 	OriginalDir string
-	Note        string
+	HasOverride bool
+	IsCLI       bool
 	Input       textinput.Model
 	AllDirs     []string
 	Filtered    []string
@@ -527,11 +531,39 @@ type dirModalState struct {
 }
 
 func (m *Model) openDirModal() {
-	s, ok := m.selectedSession()
-	if !ok {
-		m.setToastImmediate("请先选中一条具体会话", true)
+	var state dirModalState
+	if g, ok := m.selectedGroupHeader(); ok {
+		var cliIDs []string
+		for _, s := range g.Sessions {
+			if s.IsCLI {
+				cliIDs = append(cliIDs, s.Raw.ID)
+			}
+		}
+		if len(cliIDs) == 0 {
+			m.setToastImmediate("该项目组内没有可迁移的 CLI 会话", true)
+			return
+		}
+		state = dirModalState{
+			IsBatch:     true,
+			SessionIDs:  cliIDs,
+			Title:       fmt.Sprintf("项目组 %s (%d 条会话)", g.Name, len(cliIDs)),
+			OriginalDir: g.Dir,
+			IsCLI:       true,
+		}
+	} else if s, ok := m.selectedSession(); ok {
+		state = dirModalState{
+			IsBatch:     false,
+			SessionIDs:  []string{s.Raw.ID},
+			Title:       s.DisplayTitle,
+			OriginalDir: s.OriginalDir,
+			HasOverride: s.Meta.OverrideDir != "",
+			IsCLI:       s.IsCLI,
+		}
+	} else {
+		m.setToastImmediate("请先选中一条会话或项目组", true)
 		return
 	}
+
 	dirSet := make(map[string]bool)
 	var dirs []string
 	for _, sess := range m.allSessions {
@@ -545,21 +577,23 @@ func (m *Model) openDirModal() {
 
 	ti := textinput.New()
 	ti.Placeholder = "输入新目录路径（支持 ~），或从下方选择..."
-	ti.SetValue(config.ContractHome(s.EffectiveDir))
+	initVal := state.OriginalDir
+	if !state.IsBatch {
+		if s, ok := m.selectedSession(); ok && s.EffectiveDir != "" {
+			initVal = s.EffectiveDir
+		}
+	}
+	ti.SetValue(config.ContractHome(initVal))
 	ti.CharLimit = 240
 	ti.Width = 52
 	ti.Focus()
 
+	state.Input = ti
+	state.AllDirs = dirs
+	state.Filtered = dirs
+
 	m.activeModal = modalDir
-	m.dirModal = dirModalState{
-		SessionID:   s.Raw.ID,
-		Title:       s.DisplayTitle,
-		OriginalDir: s.OriginalDir,
-		Note:        s.Meta.Note,
-		Input:       ti,
-		AllDirs:     dirs,
-		Filtered:    dirs,
-	}
+	m.dirModal = state
 }
 
 func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -569,29 +603,53 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.dirModal.Mode = 0
 			return m, nil
 		case "1":
-			if err := m.metaStore.SetOverrideDir(m.dirModal.SessionID, m.dirModal.ChosenDir); err != nil {
+			if !m.dirModal.IsCLI {
 				m.activeModal = modalNone
-				return m, m.showToast("设置覆盖目录失败: "+err.Error(), true)
+				return m, m.showToast("仅 CLI 会话支持原地迁移目录", true)
 			}
-			m.reloadMetaAndApply()
+			cfgDir, err := config.ConfigDir()
+			if err != nil {
+				return m, m.showToast("获取配置目录失败: "+err.Error(), true)
+			}
+			res, err := agy.RelocateSessions(agy.RelocateRequest{
+				CLIHome:    config.ExpandHome(m.cfg.CLIHome),
+				BackupRoot: filepath.Join(cfgDir, "backups"),
+				SessionIDs: m.dirModal.SessionIDs,
+				OldDir:     m.dirModal.OriginalDir,
+				NewDir:     m.dirModal.ChosenDir,
+			})
+			if err != nil {
+				return m, m.showToast("迁移失败: "+err.Error(), true)
+			}
+			for _, id := range res.RelocatedIDs {
+				_ = m.metaStore.SetOverrideDir(id, "")
+			}
+			m.excerpts = make(map[string]string)
+			_ = m.reloadAllSessions()
+			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 			m.activeModal = modalNone
-			return m, m.showToast("已设置逻辑覆盖目录 (Enter 将附带 --add-dir 恢复)", false)
+			return m, m.showToast(fmt.Sprintf("✓ 已原地迁移 %d 条会话 (备份: %s)", len(res.RelocatedIDs), res.BackupID), false)
+
 		case "2":
-			_ = m.metaStore.SetOverrideDir(m.dirModal.SessionID, "")
+			if m.dirModal.IsBatch {
+				return m, nil
+			}
+			if err := m.metaStore.SetOverrideDir(m.dirModal.SessionIDs[0], m.dirModal.ChosenDir); err != nil {
+				m.activeModal = modalNone
+				return m, m.showToast("设置逻辑映射失败: "+err.Error(), true)
+			}
 			m.reloadMetaAndApply()
 			m.activeModal = modalNone
-			return m, m.showToast("已清除目录覆盖，恢复原始目录", false)
+			return m, m.showToast("✓ 已设置逻辑映射 (恢复时将附带 --add-dir)", false)
+
 		case "3":
-			m.pendingLaunch = &LaunchAction{
-				Kind:    LaunchHandoff,
-				ID:      m.dirModal.SessionID,
-				WorkDir: m.dirModal.ChosenDir,
-				Title:   m.dirModal.Title,
-				OldDir:  m.dirModal.OriginalDir,
-				Note:    m.dirModal.Note,
+			if m.dirModal.IsBatch || !m.dirModal.HasOverride {
+				return m, nil
 			}
+			_ = m.metaStore.SetOverrideDir(m.dirModal.SessionIDs[0], "")
+			m.reloadMetaAndApply()
 			m.activeModal = modalNone
-			return m, tea.Quit
+			return m, m.showToast("✓ 已清除逻辑映射，恢复原始目录", false)
 		}
 		return m, nil
 	}
@@ -641,19 +699,30 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) renderDirModal() (string, int) {
+	w := min(76, max(48, m.width-8))
 	var sb strings.Builder
 	if m.dirModal.Mode == 1 {
-		sb.WriteString(m.theme.SectionHeader.Render("选择目录处理方式") + "\n\n")
-		sb.WriteString("目标目录: " + m.theme.TitleSelected.Render(config.ContractHome(m.dirModal.ChosenDir)) + "\n\n")
-		sb.WriteString("  [1] 设为逻辑覆盖目录（安全不改 agy 库，恢复时自动 --add-dir）\n")
-		sb.WriteString("  [2] 清除覆盖，恢复原始目录\n")
-		sb.WriteString("  [3] 迁目录续聊 Handoff（在新目录启动新会话并注入旧上下文）\n\n")
-		sb.WriteString(m.theme.MutedText.Render("按 1 / 2 / 3 执行 · Esc 返回"))
-		return m.theme.ModalBox.Width(min(74, max(48, m.width-8))).Render(sb.String()), -1
+		sb.WriteString(m.theme.SectionHeader.Render("选择目录变更方式") + "\n")
+		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
+		sb.WriteString(m.theme.MutedText.Render("对象: ") + truncateWidth(m.dirModal.Title, max(20, w-12)) + "\n")
+		sb.WriteString(m.theme.MutedText.Render("目标: ") + m.theme.TitleSelected.Render(config.ContractHome(m.dirModal.ChosenDir)) + "\n\n")
+		if m.dirModal.IsBatch {
+			sb.WriteString(fmt.Sprintf("  [1] 批量原地迁移目录（将组内 %d 条对话的 agy 目录重绑到新路径，自动备份可回滚）\n\n", len(m.dirModal.SessionIDs)))
+			sb.WriteString(m.theme.MutedText.Render("按 1 执行 · Esc 返回"))
+		} else {
+			sb.WriteString("  [1] 原地迁移目录（推荐 · 直接重绑 agy 目录，自动备份可回滚，不产生 fork）\n")
+			sb.WriteString("  [2] 仅逻辑映射（不改 agy 文件，恢复时自动附带 --add-dir）\n")
+			if m.dirModal.HasOverride {
+				sb.WriteString("  [3] 清除逻辑映射（恢复显示原始目录）\n")
+				sb.WriteString("\n" + m.theme.MutedText.Render("按 1 / 2 / 3 执行 · Esc 返回"))
+			} else {
+				sb.WriteString("\n" + m.theme.MutedText.Render("按 1 / 2 执行 · Esc 返回"))
+			}
+		}
+		return m.theme.ModalBox.Width(w).Render(sb.String()), -1
 	}
 
-	w := min(74, max(48, m.width-8))
-	sb.WriteString(m.theme.SectionHeader.Render("更改会话关联目录") + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render("更改关联目录 — "+truncateWidth(m.dirModal.Title, 36)) + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
 	inView, cursorOff := renderBarInputWithOffset(m.dirModal.Input, true, m.theme, m.cursorTracker != nil)
 	sb.WriteString(inView + "\n\n")
@@ -664,7 +733,7 @@ func (m Model) renderDirModal() (string, int) {
 		if focused {
 			rail = m.theme.AccentRail.Render("┃") + " "
 		}
-		dirTxt := truncateWidth(config.ContractHome(m.dirModal.Filtered[i]), 60)
+		dirTxt := truncateWidth(config.ContractHome(m.dirModal.Filtered[i]), 62)
 		if focused {
 			sb.WriteString(rail + m.theme.TitleSelected.Render(dirTxt) + "\n")
 		} else {
@@ -915,7 +984,7 @@ func (m Model) renderHelpModal() string {
 		"  y / Y              复制项目路径（Y 选择多路径）",
 		"  c / C              复制 cd '<path>'  |  复制 agy --resume 命令",
 		"  o                  在 Finder 中打开项目目录",
-		"  t / g / d          管理标签  |  调整分区  |  更改关联目录或迁目录续聊",
+		"  t / g / d          管理标签  |  调整分区  |  原地迁移会话/项目组目录或逻辑映射",
 		"  p / r / n(N) / x   置顶  |  设置别名  |  编辑备注  |  压缩或清理会话",
 		"  ? / q              打开帮助  |  退出",
 		"",
