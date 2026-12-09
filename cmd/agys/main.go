@@ -83,9 +83,10 @@ func runTUI(includeApp bool, sectionID, dirFile string) error {
 	}
 
 	initial := model.FilterState{
-		SectionID:  sectionID,
-		IncludeApp: includeApp,
-		Sort:       model.SortModified,
+		SectionID:      sectionID,
+		IncludeApp:     includeApp,
+		GroupByProject: true,
+		Sort:           model.SortModified,
 	}
 
 	m, err := tui.NewModel(cfg, cfgPath, st, initial)

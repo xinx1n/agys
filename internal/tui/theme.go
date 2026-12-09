@@ -7,87 +7,111 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Theme holds adaptive Lipgloss styles for Dark and Light terminals.
+// Theme holds refined adaptive Lipgloss styles for Dark and Light terminals.
 type Theme struct {
 	Accent       lipgloss.AdaptiveColor
 	AccentSoft   lipgloss.AdaptiveColor
 	Success      lipgloss.AdaptiveColor
+	SuccessSoft  lipgloss.AdaptiveColor
 	Warning      lipgloss.AdaptiveColor
 	Danger       lipgloss.AdaptiveColor
+	DangerSoft   lipgloss.AdaptiveColor
 	Muted        lipgloss.AdaptiveColor
-	Subtle       lipgloss.AdaptiveColor
+	Secondary    lipgloss.AdaptiveColor
 	Border       lipgloss.AdaptiveColor
 	BorderActive lipgloss.AdaptiveColor
+	Surface      lipgloss.AdaptiveColor
 	SelectBg     lipgloss.AdaptiveColor
 	Text         lipgloss.AdaptiveColor
 
-	BrandBadge    lipgloss.Style
-	TabActive     lipgloss.Style
-	TabInactive   lipgloss.Style
-	StatusPill    lipgloss.Style
-	SearchBox     lipgloss.Style
-	SearchBoxOn   lipgloss.Style
-	Panel         lipgloss.Style
-	PanelFocused  lipgloss.Style
-	CardSelected  lipgloss.Style
-	Title         lipgloss.Style
-	TitleSelected lipgloss.Style
-	MutedText     lipgloss.Style
-	TagChip       lipgloss.Style
-	SectionHeader lipgloss.Style
-	KeyHint       lipgloss.Style
-	KeyDesc       lipgloss.Style
-	ToastOK       lipgloss.Style
-	ToastErr      lipgloss.Style
-	ModalBox      lipgloss.Style
+	BrandText      lipgloss.Style
+	TabActive      lipgloss.Style
+	TabInactive    lipgloss.Style
+	HeaderPill     lipgloss.Style
+	HeaderPillOn   lipgloss.Style
+	SearchBox      lipgloss.Style
+	SearchBoxOn    lipgloss.Style
+	Panel          lipgloss.Style
+	PanelFocused   lipgloss.Style
+	CardSelected   lipgloss.Style
+	GroupTitle     lipgloss.Style
+	GroupSelected  lipgloss.Style
+	GroupCount     lipgloss.Style
+	AccentRail     lipgloss.Style
+	Divider        lipgloss.Style
+	SubCard        lipgloss.Style
+	Title          lipgloss.Style
+	TitleSelected  lipgloss.Style
+	SecondaryText  lipgloss.Style
+	MutedText      lipgloss.Style
+	TagChip        lipgloss.Style
+	SectionHeader  lipgloss.Style
+	KeyCap         lipgloss.Style
+	KeyDesc        lipgloss.Style
+	ToastOK        lipgloss.Style
+	ToastErr       lipgloss.Style
+	ModalBox       lipgloss.Style
+	CursorBar      lipgloss.Style
+	CursorBarDim   lipgloss.Style
+	MatchHighlight lipgloss.Style
 }
 
-// DefaultTheme constructs a refined adaptive TrueColor palette.
+// DefaultTheme constructs a restrained, modern Linear / Tokyo Night adaptive palette.
 func DefaultTheme() Theme {
-	accent := lipgloss.AdaptiveColor{Light: "#2563EB", Dark: "#60A5FA"}
-	accentSoft := lipgloss.AdaptiveColor{Light: "#DBEAFE", Dark: "#1E3A5F"}
-	success := lipgloss.AdaptiveColor{Light: "#059669", Dark: "#34D399"}
+	accent := lipgloss.AdaptiveColor{Light: "#2563EB", Dark: "#7AA2F7"}
+	accentSoft := lipgloss.AdaptiveColor{Light: "#E0E7FF", Dark: "#1F2942"}
+	success := lipgloss.AdaptiveColor{Light: "#059669", Dark: "#4ADE80"}
+	successSoft := lipgloss.AdaptiveColor{Light: "#DCFCE7", Dark: "#142923"}
 	warning := lipgloss.AdaptiveColor{Light: "#D97706", Dark: "#FBBF24"}
 	danger := lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#F87171"}
-	muted := lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#9CA3AF"}
-	subtle := lipgloss.AdaptiveColor{Light: "#9CA3AF", Dark: "#6B7280"}
-	border := lipgloss.AdaptiveColor{Light: "#D1D5DB", Dark: "#374151"}
-	borderActive := accent
-	selectBg := lipgloss.AdaptiveColor{Light: "#EFF6FF", Dark: "#1E293B"}
-	text := lipgloss.AdaptiveColor{Light: "#111827", Dark: "#F3F4F6"}
+	dangerSoft := lipgloss.AdaptiveColor{Light: "#FEE2E2", Dark: "#2D1B22"}
+	muted := lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#64748B"}
+	secondary := lipgloss.AdaptiveColor{Light: "#475569", Dark: "#94A3B8"}
+	border := lipgloss.AdaptiveColor{Light: "#E2E8F0", Dark: "#283044"}
+	borderActive := lipgloss.AdaptiveColor{Light: "#3B82F6", Dark: "#5B7FC7"}
+	surface := lipgloss.AdaptiveColor{Light: "#F8FAFC", Dark: "#151923"}
+	selectBg := lipgloss.AdaptiveColor{Light: "#EFF6FF", Dark: "#1B2234"}
+	text := lipgloss.AdaptiveColor{Light: "#0F172A", Dark: "#E2E8F0"}
 
 	return Theme{
 		Accent:       accent,
 		AccentSoft:   accentSoft,
 		Success:      success,
+		SuccessSoft:  successSoft,
 		Warning:      warning,
 		Danger:       danger,
+		DangerSoft:   dangerSoft,
 		Muted:        muted,
-		Subtle:       subtle,
+		Secondary:    secondary,
 		Border:       border,
 		BorderActive: borderActive,
+		Surface:      surface,
 		SelectBg:     selectBg,
 		Text:         text,
 
-		BrandBadge: lipgloss.NewStyle().
+		BrandText: lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("#FFFFFF")).
-			Background(accent).
-			Padding(0, 1),
+			Foreground(accent),
 
 		TabActive: lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.AdaptiveColor{Light: "#1D4ED8", Dark: "#93C5FD"}).
+			Foreground(accent).
 			Background(accentSoft).
 			Padding(0, 1),
 
 		TabInactive: lipgloss.NewStyle().
-			Foreground(muted).
+			Foreground(secondary).
 			Padding(0, 1),
 
-		StatusPill: lipgloss.NewStyle().
-			Foreground(muted).
-			Border(lipgloss.NormalBorder(), false, false, false, false).
+		HeaderPill: lipgloss.NewStyle().
+			Foreground(secondary).
+			Background(surface).
+			Padding(0, 1),
+
+		HeaderPillOn: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(accent).
+			Background(accentSoft).
 			Padding(0, 1),
 
 		SearchBox: lipgloss.NewStyle().
@@ -113,64 +137,129 @@ func DefaultTheme() Theme {
 		CardSelected: lipgloss.NewStyle().
 			Background(selectBg),
 
+		GroupTitle: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(text),
+
+		GroupSelected: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(accent),
+
+		GroupCount: lipgloss.NewStyle().
+			Foreground(secondary).
+			Background(surface).
+			Padding(0, 1),
+
+		AccentRail: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(accent),
+
+		Divider: lipgloss.NewStyle().
+			Foreground(border),
+
+		SubCard: lipgloss.NewStyle().
+			Background(surface).
+			Padding(0, 1),
+
 		Title: lipgloss.NewStyle().
-			Foreground(text).
-			Bold(false),
+			Foreground(text),
 
 		TitleSelected: lipgloss.NewStyle().
 			Foreground(accent).
 			Bold(true),
 
+		SecondaryText: lipgloss.NewStyle().
+			Foreground(secondary),
+
 		MutedText: lipgloss.NewStyle().
 			Foreground(muted),
 
 		TagChip: lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#4B5563", Dark: "#CBD5E1"}).
-			Background(lipgloss.AdaptiveColor{Light: "#F3F4F6", Dark: "#334155"}).
+			Foreground(secondary).
+			Background(surface).
 			Padding(0, 1),
 
 		SectionHeader: lipgloss.NewStyle().
 			Bold(true).
-			Foreground(accent),
+			Foreground(secondary),
 
-		KeyHint: lipgloss.NewStyle().
+		KeyCap: lipgloss.NewStyle().
 			Bold(true).
-			Foreground(accent),
+			Foreground(secondary).
+			Background(surface).
+			Padding(0, 1),
 
 		KeyDesc: lipgloss.NewStyle().
 			Foreground(muted),
 
 		ToastOK: lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("#FFFFFF")).
-			Background(success).
+			Foreground(success).
+			Background(successSoft).
 			Padding(0, 1),
 
 		ToastErr: lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("#FFFFFF")).
-			Background(danger).
+			Foreground(danger).
+			Background(dangerSoft).
 			Padding(0, 1),
 
 		ModalBox: lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(accent).
+			BorderForeground(borderActive).
 			Padding(1, 2),
+
+		CursorBar: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(accent),
+
+		CursorBarDim: lipgloss.NewStyle().
+			Foreground(muted),
+
+		MatchHighlight: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(accent).
+			Background(accentSoft),
 	}
 }
 
-// SectionBadge renders a colored section pill.
+// SectionBadge renders a quiet tinted section pill with a colored dot.
 func (t Theme) SectionBadge(name, hexColor string) string {
-	c := lipgloss.Color(hexColor)
+	dotColor := lipgloss.Color(hexColor)
 	if strings.TrimSpace(hexColor) == "" {
-		c = lipgloss.Color("#6B7280")
+		dotColor = lipgloss.Color("#64748B")
+	}
+	dot := lipgloss.NewStyle().Foreground(dotColor).Background(t.Surface).Render("●")
+	label := lipgloss.NewStyle().Foreground(t.Secondary).Background(t.Surface).Render(" " + name)
+	pad := lipgloss.NewStyle().Background(t.Surface).Render(" ")
+	return pad + dot + label + pad
+}
+
+// SectionDot renders a compact colored dot + section name without background fill.
+func (t Theme) SectionDot(name, hexColor string) string {
+	dotColor := lipgloss.Color(hexColor)
+	if strings.TrimSpace(hexColor) == "" {
+		dotColor = lipgloss.Color("#64748B")
+	}
+	dot := lipgloss.NewStyle().Foreground(dotColor).Render("●")
+	return dot + " " + t.SecondaryText.Render(name)
+}
+
+// StatusBadge renders a quiet status indicator pill.
+func (t Theme) StatusBadge(running bool) string {
+	if running {
+		return lipgloss.NewStyle().
+			Bold(true).
+			Foreground(t.Success).
+			Background(t.SuccessSoft).
+			Padding(0, 1).
+			Render("● RUNNING")
 	}
 	return lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#FFFFFF")).
-		Background(c).
-		Bold(true).
+		Foreground(t.Muted).
+		Background(t.Surface).
 		Padding(0, 1).
-		Render(name)
+		Render("○ IDLE")
 }
 
 // truncateWidth truncates s to fit maxWidth terminal cells, preserving ANSI escapes and appending "…" if truncated.

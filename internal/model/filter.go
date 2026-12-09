@@ -41,6 +41,7 @@ func (s SortField) Next() SortField {
 type FilterState struct {
 	SectionID      string
 	IncludeApp     bool
+	GroupByProject bool
 	PinnedOnly     bool
 	RunningOnly    bool
 	MissingDirOnly bool

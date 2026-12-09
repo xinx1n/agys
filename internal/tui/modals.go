@@ -38,6 +38,7 @@ const (
 func (m *Model) openTagModal() {
 	s, ok := m.selectedSession()
 	if !ok {
+		m.setToastImmediate("请先选中一条具体会话", true)
 		return
 	}
 	allTags, _ := m.metaStore.ListAllTags()
@@ -151,7 +152,7 @@ func (m *Model) persistModalTags() {
 func (m Model) renderTagModal() string {
 	var sb strings.Builder
 	sb.WriteString(m.theme.SectionHeader.Render("管理标签 (Space 勾选 · Enter 新建/确认 · Esc 关闭)") + "\n\n")
-	sb.WriteString(m.tagModal.Input.View() + "\n\n")
+	sb.WriteString(renderBarInput(m.tagModal.Input, true, m.theme) + "\n\n")
 	if len(m.tagModal.Items) == 0 {
 		sb.WriteString(m.theme.MutedText.Render("暂无历史标签，直接输入名称按 Enter 创建") + "\n")
 	} else {
@@ -200,6 +201,7 @@ type sectionModalState struct {
 func (m *Model) openSectionModal() {
 	s, ok := m.selectedSession()
 	if !ok {
+		m.setToastImmediate("请先选中一条具体会话", true)
 		return
 	}
 	opts := make([]sectionAction, 0, len(m.cfg.Sections)*2+2)
@@ -453,6 +455,7 @@ type dirModalState struct {
 func (m *Model) openDirModal() {
 	s, ok := m.selectedSession()
 	if !ok {
+		m.setToastImmediate("请先选中一条具体会话", true)
 		return
 	}
 	dirSet := make(map[string]bool)
@@ -576,7 +579,7 @@ func (m Model) renderDirModal() string {
 	}
 
 	sb.WriteString(m.theme.SectionHeader.Render("更改会话关联目录 (输入过滤或 ↑/↓ 选择 · Enter 下一步)") + "\n\n")
-	sb.WriteString(m.dirModal.Input.View() + "\n\n")
+	sb.WriteString(renderBarInput(m.dirModal.Input, true, m.theme) + "\n\n")
 	maxShow := min(8, len(m.dirModal.Filtered))
 	for i := 0; i < maxShow; i++ {
 		prefix := "  "
@@ -605,6 +608,7 @@ type inputModalState struct {
 func (m *Model) openInputModal(purpose inputPurpose) {
 	s, ok := m.selectedSession()
 	if !ok {
+		m.setToastImmediate("请先选中一条具体会话", true)
 		return
 	}
 	ti := textinput.New()
@@ -659,7 +663,7 @@ func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) renderInputModal() string {
 	var sb strings.Builder
 	sb.WriteString(m.theme.SectionHeader.Render(m.inputModal.Title) + "\n\n")
-	sb.WriteString(m.inputModal.Input.View() + "\n\n")
+	sb.WriteString(renderBarInput(m.inputModal.Input, true, m.theme) + "\n\n")
 	sb.WriteString(m.theme.MutedText.Render("Enter 保存 · Esc 取消"))
 	return m.theme.ModalBox.Width(min(64, max(42, m.width-8))).Render(sb.String())
 }
@@ -674,6 +678,7 @@ type pathsModalState struct {
 func (m *Model) openPathsModal() {
 	s, ok := m.selectedSession()
 	if !ok {
+		m.setToastImmediate("请先选中一条具体会话", true)
 		return
 	}
 	paths := append([]string{}, s.Raw.WorkspacePaths...)
@@ -744,6 +749,7 @@ type maintModalState struct {
 func (m *Model) openMaintModal() {
 	s, ok := m.selectedSession()
 	if !ok {
+		m.setToastImmediate("请先选中一条具体会话", true)
 		return
 	}
 	m.activeModal = modalMaint
@@ -810,7 +816,9 @@ func (m Model) renderHelpModal() string {
 		m.theme.SectionHeader.Render("agys 快捷键与搜索语法"),
 		"",
 		"导航与视图:",
-		"  ↑/↓ 或 j/k      上下选择会话（Home / G 跳转首尾，支持鼠标点击与滚轮）",
+		"  ↑/↓ 或 j/k      上下选择项目组或会话（Home / G 跳转首尾，支持鼠标）",
+		"  m / z           切换项目目录分组↔时间线  |  全部折叠/展开项目组",
+		"  Space / ← / →   在项目组上折叠或展开（会话上按 ← 跳回所属项目组）",
 		"  1..9 / Tab      切换分区 Tab（全部 / 工作 / 个人 / 临时 / 未分类）",
 		"  /               实时模糊搜索   |   Ctrl+F  切换全文正文检索 (FTS5)",
 		"  f               打开高级筛选抽屉   |   s  切换排序   |   a  切换 CLI / 全部",

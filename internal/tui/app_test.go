@@ -3,12 +3,14 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
 	"github.com/xinx1n/agys/internal/model"
 	"github.com/xinx1n/agys/internal/store"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -23,33 +25,50 @@ func TestTUIRenderAndModalsSmoke(t *testing.T) {
 	}
 	defer st.Close()
 
+	now := time.Now()
 	m := Model{
 		cfg:         cfg,
 		cfgPath:     cfgDir + "/config.toml",
 		metaStore:   st,
 		theme:       DefaultTheme(),
 		showPreview: true,
+		collapsed:   make(map[string]bool),
 		excerpts:    make(map[string]string),
+		filter: model.FilterState{
+			GroupByProject: true,
+		},
 		allSessions: model.BuildSessions([]agy.RawSession{
 			{
 				ID:             "11111111-1111-1111-1111-111111111111",
 				Title:          "中文测试会话标题",
 				WorkspacePaths: []string{"/Users/demo/projects/demo"},
+				LastModified:   now.Add(-1 * time.Hour),
 				AppDataDir:     "antigravity-cli",
 				StepCount:      12,
 				DiskSizeBytes:  102400,
 			},
+			{
+				ID:             "22222222-2222-2222-2222-222222222222",
+				Title:          "同项目第二条会话",
+				WorkspacePaths: []string{"/Users/demo/projects/demo"},
+				LastModified:   now.Add(-2 * time.Hour),
+				AppDataDir:     "antigravity-cli",
+				StepCount:      5,
+				DiskSizeBytes:  20480,
+			},
 		}, map[string]store.SessionMeta{}, cfg),
 	}
-	m.buildTabs()
+	(&m).buildTabs()
 	m.counts = model.SectionCounts(m.allSessions, false)
 	m.filtered = m.allSessions
+	(&m).rebuildEntries()
 
-	// Wide terminal
+	// Wide terminal (grouped mode)
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	m = updated.(Model)
-	if v := m.View(); v == "" {
-		t.Fatal("expected non-empty wide view")
+	wide := m.View()
+	if wide == "" || !strings.Contains(wide, "demo") {
+		t.Fatal("expected non-empty wide grouped view containing project name")
 	}
 
 	// Narrow terminal
@@ -59,7 +78,48 @@ func TestTUIRenderAndModalsSmoke(t *testing.T) {
 		t.Fatal("expected non-empty narrow view")
 	}
 
-	// Open and close Tag, Section, Filter, Dir, Help modals
+	// Restore wide and test 'm' toggle to flat mode and back
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	m = updated.(Model)
+	if m.filter.GroupByProject {
+		t.Fatal("expected 'm' to toggle GroupByProject to false")
+	}
+	if v := m.View(); v == "" {
+		t.Fatal("expected non-empty flat view")
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	m = updated.(Model)
+	if !m.filter.GroupByProject {
+		t.Fatal("expected 'm' to toggle GroupByProject back to true")
+	}
+
+	// Jump to group header with 'h' and inspect Project Summary view
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")})
+	m = updated.(Model)
+	if _, ok := m.selectedGroupHeader(); !ok {
+		t.Fatal("expected 'h' on grouped session to jump to group header")
+	}
+	if v := m.View(); !strings.Contains(v, "项目概览") {
+		t.Fatal("expected group inspector to render 项目概览")
+	}
+
+	// Collapse group with space, then expand with 'z'
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = updated.(Model)
+	if len(m.entries) != 1 {
+		t.Fatalf("expected 1 collapsed group header entry, got %d", len(m.entries))
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("z")})
+	m = updated.(Model)
+	if len(m.entries) != 3 {
+		t.Fatalf("expected 3 entries after 'z' expand all, got %d", len(m.entries))
+	}
+
+	// Move back to first session and test modals
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(Model)
 	for _, key := range []string{"t", "g", "f", "d", "?"} {
 		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
 		m = updated.(Model)
@@ -77,6 +137,29 @@ func TestTUIRenderAndModalsSmoke(t *testing.T) {
 	}
 }
 
+func TestBarCursorInput(t *testing.T) {
+	theme := DefaultTheme()
+	ti := textinput.New()
+	ti.Placeholder = "搜索..."
+	ti.Width = 30
+	ti.SetValue("hello世界")
+	ti.SetCursor(5)
+	ti.Cursor.Blink = false
+
+	rendered := renderBarInput(ti, true, theme)
+	if !strings.Contains(rendered, "│") {
+		t.Fatalf("expected vertical bar cursor '│', got %q", rendered)
+	}
+	if strings.Contains(rendered, "\x1b[7m") {
+		t.Fatalf("expected NO reverse-video block cursor sequence, got %q", rendered)
+	}
+
+	unfocused := renderBarInput(ti, false, theme)
+	if strings.Contains(unfocused, "│") {
+		t.Fatalf("expected no cursor when unfocused, got %q", unfocused)
+	}
+}
+
 func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	m := Model{
 		theme: DefaultTheme(),
@@ -89,7 +172,7 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	if w := lipgloss.Width(footer); w > m.width {
 		t.Fatalf("footer width %d exceeds %d", w, m.width)
 	}
-	for _, want := range []string{"分区", "改目录", "搜索"} {
+	for _, want := range []string{"分组", "分区", "改目录"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("expected wide footer to contain %q, got %q", want, footer)
 		}
