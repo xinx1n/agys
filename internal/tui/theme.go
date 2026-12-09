@@ -34,7 +34,6 @@ type Theme struct {
 	Panel          lipgloss.Style
 	PanelFocused   lipgloss.Style
 	CardSelected   lipgloss.Style
-	GroupHeaderBg  lipgloss.Style
 	GroupTitle     lipgloss.Style
 	GroupSelected  lipgloss.Style
 	GroupCount     lipgloss.Style
@@ -138,9 +137,6 @@ func DefaultTheme() Theme {
 		CardSelected: lipgloss.NewStyle().
 			Background(selectBg),
 
-		GroupHeaderBg: lipgloss.NewStyle().
-			Background(surface),
-
 		GroupTitle: lipgloss.NewStyle().
 			Bold(true).
 			Foreground(text),
@@ -241,12 +237,40 @@ func (t Theme) SectionBadge(name, hexColor string) string {
 
 // SectionDot renders a compact colored dot + section name without background fill.
 func (t Theme) SectionDot(name, hexColor string) string {
+	return t.SectionDotBg(name, hexColor, t.Surface, false)
+}
+
+// SectionDotBg renders a compact colored dot + section name, optionally inheriting row background.
+func (t Theme) SectionDotBg(name, hexColor string, bg lipgloss.AdaptiveColor, useBg bool) string {
 	dotColor := lipgloss.Color(hexColor)
 	if strings.TrimSpace(hexColor) == "" {
 		dotColor = lipgloss.Color("#64748B")
 	}
-	dot := lipgloss.NewStyle().Foreground(dotColor).Render("●")
-	return dot + " " + t.SecondaryText.Render(name)
+	dotStyle := lipgloss.NewStyle().Foreground(dotColor)
+	nameStyle := t.SecondaryText
+	space := " "
+	if useBg {
+		dotStyle = dotStyle.Background(bg)
+		nameStyle = nameStyle.Background(bg)
+		space = lipgloss.NewStyle().Background(bg).Render(" ")
+	}
+	return dotStyle.Render("●") + space + nameStyle.Render(name)
+}
+
+// withBg applies bg when useBg is true.
+func withBg(s lipgloss.Style, bg lipgloss.AdaptiveColor, useBg bool) lipgloss.Style {
+	if useBg {
+		return s.Background(bg)
+	}
+	return s
+}
+
+// bgStr renders plain text with bg when useBg is true.
+func bgStr(text string, bg lipgloss.AdaptiveColor, useBg bool) string {
+	if useBg {
+		return lipgloss.NewStyle().Background(bg).Render(text)
+	}
+	return text
 }
 
 // StatusBadge renders a quiet status indicator pill.

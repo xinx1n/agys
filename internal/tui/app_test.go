@@ -421,3 +421,37 @@ func TestKeybindingAuditAndConsistency(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectedRowHighlightNoPatchyBg(t *testing.T) {
+	m := Model{
+		theme:     DefaultTheme(),
+		collapsed: make(map[string]bool),
+	}
+	now := time.Now()
+	g := model.ProjectGroup{
+		Name:         "demo-proj",
+		ParentDir:    "~/projects",
+		SectionName:  "个人",
+		SectionColor: "#34D399",
+		Sessions: []model.Session{
+			{
+				DisplayTitle: "测试对话",
+				Raw:          agy.RawSession{LastModified: now, DiskSizeBytes: 2048},
+			},
+		},
+	}
+
+	contentW := 68
+	unselHeader := m.renderGroupHeaderLine(g, false, contentW)
+	if lipgloss.Width(unselHeader) != contentW {
+		t.Fatalf("expected unselected header width %d, got %d", contentW, lipgloss.Width(unselHeader))
+	}
+	selHeader := m.renderGroupHeaderLine(g, true, contentW)
+	if lipgloss.Width(selHeader) != contentW {
+		t.Fatalf("expected selected header width %d, got %d", contentW, lipgloss.Width(selHeader))
+	}
+	selSess := m.renderGroupedSessionLine(g.Sessions[0], true, contentW, now)
+	if lipgloss.Width(selSess) != contentW {
+		t.Fatalf("expected selected session width %d, got %d", contentW, lipgloss.Width(selSess))
+	}
+}

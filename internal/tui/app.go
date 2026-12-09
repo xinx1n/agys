@@ -1175,21 +1175,22 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 }
 
 func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, contentW int) string {
+	bg := m.theme.SelectBg
 	chevron := "▾"
 	if m.collapsed[g.Key] {
 		chevron = "▸"
 	}
 	pinIcon := ""
 	if g.HasPinned {
-		pinIcon = lipgloss.NewStyle().Foreground(m.theme.Warning).Render("★ ")
+		pinIcon = withBg(lipgloss.NewStyle().Foreground(m.theme.Warning), bg, selected).Render("★ ")
 	}
-	secDot := m.theme.SectionDot(g.SectionName, g.SectionColor)
+	secDot := m.theme.SectionDotBg(g.SectionName, g.SectionColor, bg, selected)
 
-	nameStyle := m.theme.GroupTitle
-	prefix := "  "
+	nameStyle := withBg(m.theme.GroupTitle, bg, selected)
+	prefix := bgStr("  ", bg, selected)
 	if selected {
-		nameStyle = m.theme.GroupSelected
-		prefix = m.theme.AccentRail.Render("┃") + " "
+		nameStyle = withBg(m.theme.GroupSelected, bg, true)
+		prefix = withBg(m.theme.AccentRail, bg, true).Render("┃") + bgStr(" ", bg, true)
 	}
 
 	rightText := fmt.Sprintf("%d 条", len(g.Sessions))
@@ -1197,20 +1198,20 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 		maxParent := max(10, contentW/3)
 		rightText += " · " + truncateWidth(g.ParentDir, maxParent)
 	}
-	rightPart := m.theme.MutedText.Render(rightText)
+	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightText)
 	rightW := lipgloss.Width(rightPart)
 
 	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + 2 + lipgloss.Width(secDot)
 	nameMaxW := max(10, contentW-fixedLeft-rightW-2)
 	nameStr := nameStyle.Render(truncateWidth(g.Name, nameMaxW))
 
-	left := prefix + m.theme.MutedText.Render(chevron) + " " + pinIcon + nameStr + "  " + secDot
+	left := prefix + withBg(m.theme.MutedText, bg, selected).Render(chevron) + bgStr(" ", bg, selected) + pinIcon + nameStr + bgStr("  ", bg, selected) + secDot
 	gap := max(1, contentW-lipgloss.Width(left)-rightW)
-	line := padRightWidth(left+strings.Repeat(" ", gap)+rightPart, contentW)
-	if selected {
-		return m.theme.CardSelected.Render(line)
+	line := left + bgStr(strings.Repeat(" ", gap), bg, selected) + rightPart
+	if pad := contentW - lipgloss.Width(line); pad > 0 {
+		line += bgStr(strings.Repeat(" ", pad), bg, selected)
 	}
-	return m.theme.GroupHeaderBg.Render(line)
+	return line
 }
 
 func compactAge(t time.Time, now time.Time) string {
@@ -1236,16 +1237,17 @@ func compactAge(t time.Time, now time.Time) string {
 }
 
 func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW int, now time.Time) string {
+	bg := m.theme.SelectBg
 	prefix := "  " + m.theme.Divider.Render("│") + " "
 	if selected {
-		prefix = "  " + m.theme.AccentRail.Render("┃") + " "
+		prefix = bgStr("  ", bg, true) + withBg(m.theme.AccentRail, bg, true).Render("┃") + bgStr(" ", bg, true)
 	}
 
 	statusIcon := ""
 	if s.IsRunning {
-		statusIcon = lipgloss.NewStyle().Foreground(m.theme.Success).Render("● ")
+		statusIcon = withBg(lipgloss.NewStyle().Foreground(m.theme.Success), bg, selected).Render("● ")
 	} else if s.Meta.Pinned {
-		statusIcon = lipgloss.NewStyle().Foreground(m.theme.Warning).Render("★ ")
+		statusIcon = withBg(lipgloss.NewStyle().Foreground(m.theme.Warning), bg, selected).Render("★ ")
 	}
 
 	var tagParts []string
@@ -1256,58 +1258,68 @@ func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW
 		}
 		tagParts = append(tagParts, "#"+t)
 	}
+	tagChipBg := m.theme.Surface
+	if selected {
+		tagChipBg = bg
+	}
 	tagStr := ""
 	if len(tagParts) > 0 {
-		tagStr = " " + m.theme.TagChip.Render(strings.Join(tagParts, " "))
+		tagStr = bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render(strings.Join(tagParts, " "))
 	}
 	if s.Meta.OverrideDir != "" {
-		tagStr += " " + m.theme.TagChip.Render("改目录")
+		tagStr += bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render("改目录")
 	}
 
 	rightMeta := fmt.Sprintf("%s · %s", compactAge(s.Raw.LastModified, now), s.HumanSize())
-	rightW := lipgloss.Width(rightMeta)
+	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightMeta)
+	rightW := lipgloss.Width(rightPart)
 
 	titleMaxW := max(10, contentW-lipgloss.Width(prefix)-lipgloss.Width(statusIcon)-lipgloss.Width(tagStr)-rightW-2)
-	titleStyle := m.theme.Title
+	titleStyle := withBg(m.theme.Title, bg, selected)
 	if selected {
-		titleStyle = m.theme.TitleSelected
+		titleStyle = withBg(m.theme.TitleSelected, bg, true)
 	}
 	titleText := titleStyle.Render(truncateWidth(s.DisplayTitle, titleMaxW))
 
 	left := prefix + statusIcon + titleText + tagStr
 	gap := max(1, contentW-lipgloss.Width(left)-rightW)
-	line := left + strings.Repeat(" ", gap) + m.theme.MutedText.Render(rightMeta)
-	if selected {
-		return m.theme.CardSelected.Render(padRightWidth(line, contentW))
+	line := left + bgStr(strings.Repeat(" ", gap), bg, selected) + rightPart
+	if pad := contentW - lipgloss.Width(line); pad > 0 {
+		line += bgStr(strings.Repeat(" ", pad), bg, selected)
 	}
 	return line
 }
 
 func (m Model) renderFlatCard(s model.Session, selected bool, contentW int, now time.Time) []string {
+	bg := m.theme.SelectBg
 	prefix := "  "
 	if selected {
-		prefix = m.theme.AccentRail.Render("┃") + " "
+		prefix = withBg(m.theme.AccentRail, bg, true).Render("┃") + bgStr(" ", bg, true)
 	}
 	icon := ""
 	if s.Meta.Pinned {
-		icon += lipgloss.NewStyle().Foreground(m.theme.Warning).Render("★ ")
+		icon += withBg(lipgloss.NewStyle().Foreground(m.theme.Warning), bg, selected).Render("★ ")
 	}
 	if s.IsRunning {
-		icon += lipgloss.NewStyle().Foreground(m.theme.Success).Render("● ")
+		icon += withBg(lipgloss.NewStyle().Foreground(m.theme.Success), bg, selected).Render("● ")
 	}
 	rightMeta := fmt.Sprintf("%s · %s", s.HumanAge(now), s.HumanSize())
-	rightW := lipgloss.Width(rightMeta)
+	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightMeta)
+	rightW := lipgloss.Width(rightPart)
 
 	titleMaxW := max(10, contentW-lipgloss.Width(prefix)-lipgloss.Width(icon)-rightW-2)
 	titleText := truncateWidth(s.DisplayTitle, titleMaxW)
 
-	titleStyle := m.theme.Title
+	titleStyle := withBg(m.theme.Title, bg, selected)
 	if selected {
-		titleStyle = m.theme.TitleSelected
+		titleStyle = withBg(m.theme.TitleSelected, bg, true)
 	}
 	leftPart := prefix + icon + titleStyle.Render(titleText)
 	gap := max(1, contentW-lipgloss.Width(leftPart)-rightW)
-	line1 := leftPart + strings.Repeat(" ", gap) + m.theme.MutedText.Render(rightMeta)
+	line1 := leftPart + bgStr(strings.Repeat(" ", gap), bg, selected) + rightPart
+	if pad := contentW - lipgloss.Width(line1); pad > 0 {
+		line1 += bgStr(strings.Repeat(" ", pad), bg, selected)
+	}
 
 	secDot := m.theme.SectionDot(s.SectionName, s.SectionColor)
 	var tagParts []string
@@ -1334,9 +1346,6 @@ func (m Model) renderFlatCard(s model.Session, selected bool, contentW int, now 
 	dirTrunc := truncateWidth(dirDisplay, max(8, contentW-usedW))
 	line2 := "  " + secDot + tagStr + " " + m.theme.MutedText.Render(dirTrunc)
 
-	if selected {
-		line1 = m.theme.CardSelected.Render(padRightWidth(line1, contentW))
-	}
 	return []string{line1, line2, ""}
 }
 
