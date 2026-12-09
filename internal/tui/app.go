@@ -129,9 +129,15 @@ type Model struct {
 	toastErr  bool
 	toastSeq  int
 
-	lastDataFP string
+	lastDataFP    string
+	cursorTracker *CursorTracker
 
 	pendingLaunch *LaunchAction
+}
+
+// SetCursorTracker attaches a CursorTracker to synchronize the terminal hardware cursor for IME.
+func (m *Model) SetCursorTracker(ct *CursorTracker) {
+	m.cursorTracker = ct
 }
 
 // NewModel constructs the TUI model with initial loaded sessions.
@@ -1023,23 +1029,38 @@ func (m Model) View() string {
 
 func (m Model) renderWithModalOverlay() string {
 	var modalStr string
+	cursorOff := -1
 	switch m.activeModal {
 	case modalTag:
-		modalStr = m.renderTagModal()
+		modalStr, cursorOff = m.renderTagModal()
 	case modalSection:
 		modalStr = m.renderSectionModal()
 	case modalFilter:
 		modalStr = m.renderFilterModal()
 	case modalDir:
-		modalStr = m.renderDirModal()
+		modalStr, cursorOff = m.renderDirModal()
 	case modalInput:
-		modalStr = m.renderInputModal()
+		modalStr, cursorOff = m.renderInputModal()
 	case modalPaths:
 		modalStr = m.renderPathsModal()
 	case modalMaint:
 		modalStr = m.renderMaintModal()
 	case modalHelp:
 		modalStr = m.renderHelpModal()
+	}
+
+	if m.cursorTracker != nil {
+		if cursorOff >= 0 {
+			modalW := lipgloss.Width(modalStr)
+			modalH := lipgloss.Height(modalStr)
+			topRow := max(1, (m.height-modalH)/2+1)
+			leftCol := max(1, (m.width-modalW)/2+1)
+			row := min(m.height, topRow+4)
+			col := min(m.width, max(1, leftCol+3+cursorOff))
+			m.cursorTracker.Set(true, row, col)
+		} else {
+			m.cursorTracker.Set(false, 0, 0)
+		}
 	}
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, modalStr)
 }
@@ -1120,8 +1141,18 @@ func (m Model) renderSearchBar() string {
 	if m.searchFocused {
 		icon = m.theme.AccentRail.Render("⌕ ")
 	}
-	inputView := renderBarInput(m.searchInput, m.searchFocused, m.theme)
-	left := icon + modeBadge + "  " + inputView + chipStr
+	prefix := icon + modeBadge + "  "
+	inputView, cursorOff := renderBarInputWithOffset(m.searchInput, m.searchFocused, m.theme, m.cursorTracker != nil)
+	left := prefix + inputView + chipStr
+
+	if m.cursorTracker != nil {
+		if m.searchFocused && m.activeModal == modalNone {
+			col := min(m.width, max(1, 3+lipgloss.Width(prefix)+cursorOff))
+			m.cursorTracker.Set(true, 3, col)
+		} else {
+			m.cursorTracker.Set(false, 0, 0)
+		}
+	}
 
 	boxW := max(20, m.width-2)
 	innerW := max(16, boxW-4) // border(2) + padding(2)

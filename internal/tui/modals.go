@@ -149,12 +149,13 @@ func (m *Model) persistModalTags() {
 	m.reloadMetaAndApply()
 }
 
-func (m Model) renderTagModal() string {
+func (m Model) renderTagModal() (string, int) {
 	w := min(58, max(40, m.width-8))
 	var sb strings.Builder
 	sb.WriteString(m.theme.SectionHeader.Render("管理标签") + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
-	sb.WriteString(renderBarInput(m.tagModal.Input, true, m.theme) + "\n\n")
+	inView, cursorOff := renderBarInputWithOffset(m.tagModal.Input, true, m.theme, m.cursorTracker != nil)
+	sb.WriteString(inView + "\n\n")
 	if len(m.tagModal.Items) == 0 {
 		sb.WriteString(m.theme.MutedText.Render("暂无历史标签，直接输入名称按 Enter 创建") + "\n")
 	} else {
@@ -184,7 +185,7 @@ func (m Model) renderTagModal() string {
 		}
 	}
 	sb.WriteString("\n" + m.theme.MutedText.Render("Space 勾选 · Enter 新建/确认 · Esc 关闭"))
-	return m.theme.ModalBox.Width(w).Render(sb.String())
+	return m.theme.ModalBox.Width(w).Render(sb.String()), cursorOff
 }
 
 // --- Section Modal ---
@@ -639,7 +640,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m Model) renderDirModal() string {
+func (m Model) renderDirModal() (string, int) {
 	var sb strings.Builder
 	if m.dirModal.Mode == 1 {
 		sb.WriteString(m.theme.SectionHeader.Render("选择目录处理方式") + "\n\n")
@@ -648,13 +649,14 @@ func (m Model) renderDirModal() string {
 		sb.WriteString("  [2] 清除覆盖，恢复原始目录\n")
 		sb.WriteString("  [3] 迁目录续聊 Handoff（在新目录启动新会话并注入旧上下文）\n\n")
 		sb.WriteString(m.theme.MutedText.Render("按 1 / 2 / 3 执行 · Esc 返回"))
-		return m.theme.ModalBox.Width(min(74, max(48, m.width-8))).Render(sb.String())
+		return m.theme.ModalBox.Width(min(74, max(48, m.width-8))).Render(sb.String()), -1
 	}
 
 	w := min(74, max(48, m.width-8))
 	sb.WriteString(m.theme.SectionHeader.Render("更改会话关联目录") + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
-	sb.WriteString(renderBarInput(m.dirModal.Input, true, m.theme) + "\n\n")
+	inView, cursorOff := renderBarInputWithOffset(m.dirModal.Input, true, m.theme, m.cursorTracker != nil)
+	sb.WriteString(inView + "\n\n")
 	maxShow := min(8, len(m.dirModal.Filtered))
 	for i := 0; i < maxShow; i++ {
 		focused := i == m.dirModal.Cursor
@@ -670,7 +672,7 @@ func (m Model) renderDirModal() string {
 		}
 	}
 	sb.WriteString("\n" + m.theme.MutedText.Render("输入过滤或 ↑/↓ 选择 · Enter 下一步 · Esc 取消"))
-	return m.theme.ModalBox.Width(w).Render(sb.String())
+	return m.theme.ModalBox.Width(w).Render(sb.String()), cursorOff
 }
 
 // --- Single-line Input Modal (Alias / Note) ---
@@ -737,12 +739,13 @@ func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m Model) renderInputModal() string {
+func (m Model) renderInputModal() (string, int) {
 	var sb strings.Builder
 	sb.WriteString(m.theme.SectionHeader.Render(m.inputModal.Title) + "\n\n")
-	sb.WriteString(renderBarInput(m.inputModal.Input, true, m.theme) + "\n\n")
+	inView, cursorOff := renderBarInputWithOffset(m.inputModal.Input, true, m.theme, m.cursorTracker != nil)
+	sb.WriteString(inView + "\n\n")
 	sb.WriteString(m.theme.MutedText.Render("Enter 保存 · Esc 取消"))
-	return m.theme.ModalBox.Width(min(64, max(42, m.width-8))).Render(sb.String())
+	return m.theme.ModalBox.Width(min(64, max(42, m.width-8))).Render(sb.String()), cursorOff
 }
 
 // --- Multi-path Copy Modal ---

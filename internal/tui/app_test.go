@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -668,5 +669,72 @@ func TestSearchAutocompleteTagsPathsSections(t *testing.T) {
 	right := m.renderDetailPane(66, bodyH)
 	if lipgloss.Height(left) != lipgloss.Height(right) {
 		t.Fatalf("split pane heights differ with suggestBox: left=%d right=%d", lipgloss.Height(left), lipgloss.Height(right))
+	}
+}
+
+func TestCursorSyncWriterMovesHardwareCursorForIME(t *testing.T) {
+	var out bytes.Buffer
+	tracker := NewCursorTracker()
+	cw := NewCursorSyncWriter(&out, tracker)
+
+	tracker.Set(true, 3, 18)
+	if _, err := cw.Write([]byte("frame1")); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "\x1b[3;18H\x1b[5 q\x1b[?25h") {
+		t.Fatalf("expected hardware bar cursor positioning, got %q", out.String())
+	}
+
+	out.Reset()
+	tracker.Set(false, 0, 0)
+	if _, err := cw.Write([]byte("frame2")); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "\x1b[?25l\x1b[0 q") {
+		t.Fatalf("expected cursor hide on blur, got %q", out.String())
+	}
+
+	out.Reset()
+	if _, err := cw.Write([]byte("\x1b[?1049l")); err != nil {
+		t.Fatalf("altscreen exit write failed: %v", err)
+	}
+	if strings.Contains(out.String(), "\x1b[3;18H") {
+		t.Fatalf("should not reposition cursor on altscreen exit, got %q", out.String())
+	}
+}
+
+func TestSearchFocusSetsIMECursorPosition(t *testing.T) {
+	tracker := NewCursorTracker()
+	m := Model{
+		cfg:           config.DefaultConfig(),
+		theme:         DefaultTheme(),
+		width:         120,
+		height:        30,
+		collapsed:     make(map[string]bool),
+		excerpts:      make(map[string]string),
+		cursorTracker: tracker,
+		searchInput: func() textinput.Model {
+			ti := textinput.New()
+			ti.Width = 50
+			return ti
+		}(),
+	}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = updated.(Model)
+	_ = m.View()
+	active, row, col0 := tracker.Snapshot()
+	if !active || row != 3 || col0 <= 3 {
+		t.Fatalf("expected active IME cursor at row 3 after '/', got active=%v row=%d col=%d", active, row, col0)
+	}
+
+	for _, r := range []rune("中文") {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = updated.(Model)
+	}
+	_ = m.View()
+	active, row, col1 := tracker.Snapshot()
+	if !active || row != 3 || col1-col0 != 4 {
+		t.Fatalf("expected CJK '中文' (4 cells) to advance cursor by 4 cols, got col0=%d col1=%d", col0, col1)
 	}
 }

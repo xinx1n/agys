@@ -94,7 +94,12 @@ func runTUI(includeApp bool, sectionID, dirFile string) error {
 		return err
 	}
 
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	tracker := tui.NewCursorTracker()
+	(&m).SetCursorTracker(tracker)
+	cw := tui.NewCursorSyncWriter(os.Stdout, tracker)
+	defer cw.Restore()
+
+	p := tea.NewProgram(m, tea.WithOutput(cw), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	finalModel, err := p.Run()
 	if err != nil {
 		return err
