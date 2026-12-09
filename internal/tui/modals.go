@@ -1171,13 +1171,16 @@ func (m Model) renderDirModal() (string, int) {
 	return m.theme.ModalBox.Width(w).Render(sb.String()), cursorOff
 }
 
-// --- Single-line Input Modal (Alias / Note) ---
+// --- Single-line Input Modal (Rename / Alias / Note) ---
 
 type inputModalState struct {
-	SessionID string
-	Purpose   inputPurpose
-	Title     string
-	Input     textinput.Model
+	SessionID    string
+	Purpose      inputPurpose
+	Title        string
+	CurrentTitle string
+	IsCLI        bool
+	SyncNative   bool
+	Input        textinput.Model
 }
 
 func (m *Model) openInputModal(purpose inputPurpose) {
@@ -1188,25 +1191,30 @@ func (m *Model) openInputModal(purpose inputPurpose) {
 	}
 	ti := textinput.New()
 	ti.CharLimit = 200
-	ti.Width = 50
+	ti.Width = 54
 	ti.Focus()
 
-	title := "设置显示别名（留空清除）"
+	title := "重命名对话"
 	if purpose == inputAlias {
-		ti.SetValue(s.Meta.Alias)
-		ti.Placeholder = "输入自定义别名..."
+		ti.SetValue(s.DisplayTitle)
+		ti.SetCursor(len([]rune(s.DisplayTitle)))
+		ti.Placeholder = "输入新的对话名称..."
 	} else {
 		title = "编辑会话备注（留空清除）"
 		ti.SetValue(s.Meta.Note)
+		ti.SetCursor(len([]rune(s.Meta.Note)))
 		ti.Placeholder = "输入备注信息..."
 	}
 
 	m.activeModal = modalInput
 	m.inputModal = inputModalState{
-		SessionID: s.Raw.ID,
-		Purpose:   purpose,
-		Title:     title,
-		Input:     ti,
+		SessionID:    s.Raw.ID,
+		Purpose:      purpose,
+		Title:        title,
+		CurrentTitle: s.DisplayTitle,
+		IsCLI:        s.IsCLI,
+		SyncNative:   purpose == inputAlias && s.IsCLI,
+		Input:        ti,
 	}
 }
 
@@ -1215,33 +1223,91 @@ func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.activeModal = modalNone
 		return m, nil
+	case "tab":
+		if m.inputModal.Purpose == inputAlias && m.inputModal.IsCLI {
+			m.inputModal.SyncNative = !m.inputModal.SyncNative
+			return m, nil
+		}
 	case "enter":
 		val := strings.TrimSpace(m.inputModal.Input.Value())
-		var err error
 		if m.inputModal.Purpose == inputAlias {
-			err = m.metaStore.SetAlias(m.inputModal.SessionID, val)
-		} else {
-			err = m.metaStore.SetNote(m.inputModal.SessionID, val)
+			if m.inputModal.SyncNative {
+				if val == "" {
+					return m, m.showToast("原生重命名标题不能为空（按 Tab 切仅别名可留空清除）", true)
+				}
+				cliHome := config.ExpandHome(m.cfg.CLIHome)
+				if err := agy.RenameConversation(cliHome, m.inputModal.SessionID, val); err != nil {
+					return m, m.showToast("重命名失败: "+err.Error(), true)
+				}
+				_ = m.metaStore.SetAlias(m.inputModal.SessionID, "")
+				m.excerpts = make(map[string]string)
+				_ = m.reloadAllSessions()
+				m.lastDataFP = agy.DataFingerprint(cliHome, config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+				m.activeModal = modalNone
+				return m, m.showToast("✓ 已重命名对话: "+val, false)
+			}
+			err := m.metaStore.SetAlias(m.inputModal.SessionID, val)
+			m.activeModal = modalNone
+			if err != nil {
+				return m, m.showToast("保存别名失败: "+err.Error(), true)
+			}
+			m.reloadMetaAndApply()
+			if val == "" {
+				return m, m.showToast("✓ 已清除显示别名", false)
+			}
+			return m, m.showToast("✓ 已设置显示别名", false)
 		}
+
+		err := m.metaStore.SetNote(m.inputModal.SessionID, val)
 		m.activeModal = modalNone
 		if err != nil {
 			return m, m.showToast("保存失败: "+err.Error(), true)
 		}
 		m.reloadMetaAndApply()
-		return m, m.showToast("已保存", false)
+		return m, m.showToast("✓ 已保存备注", false)
 	}
 	var cmd tea.Cmd
 	m.inputModal.Input, cmd = m.inputModal.Input.Update(msg)
 	return m, cmd
 }
 
-func (m Model) renderInputModal() (string, int) {
-	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render(m.inputModal.Title) + "\n\n")
+func (m Model) renderInputModal() (string, int, int) {
+	w := min(68, max(46, m.width-8))
+	innerW := max(24, w-6)
+	var lines []string
+	lines = append(lines, m.theme.SectionHeader.Render(m.inputModal.Title))
+	lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", innerW)))
+
+	if m.inputModal.Purpose == inputAlias && m.inputModal.CurrentTitle != "" {
+		lines = append(lines, m.theme.MutedText.Render("当前标题  ")+truncateWidth(m.inputModal.CurrentTitle, max(12, innerW-10)))
+	}
+	lines = append(lines, "")
+
+	inputLineRel := len(lines)
 	inView, cursorOff := renderBarInputWithOffset(m.inputModal.Input, true, m.theme, m.cursorTracker != nil)
-	sb.WriteString(inView + "\n\n")
-	sb.WriteString(m.theme.MutedText.Render("Enter 保存 · Esc 取消"))
-	return m.theme.ModalBox.Width(min(64, max(42, m.width-8))).Render(sb.String()), cursorOff
+	lines = append(lines, m.theme.AccentRail.Render("┃")+" "+inView)
+
+	if m.inputModal.Purpose == inputAlias {
+		lines = append(lines, "")
+		if m.inputModal.IsCLI {
+			dotOn := lipgloss.NewStyle().Foreground(m.theme.Accent).Render("●")
+			dotOff := m.theme.MutedText.Render("○")
+			if m.inputModal.SyncNative {
+				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render("同步修改 agy 原生标题（agy CLI 与 agys 保持一致）"))
+				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render("仅在 agys 中设置显示别名（不修改 agy 文件）"))
+			} else {
+				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render("同步修改 agy 原生标题（agy CLI 与 agys 保持一致）"))
+				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render("仅在 agys 中设置显示别名（不修改 agy 文件）"))
+			}
+		} else {
+			lines = append(lines, m.theme.MutedText.Render("  ○ 当前为 App 会话，将仅在 agys 中设置显示别名"))
+		}
+		lines = append(lines, "", m.theme.MutedText.Render("Enter 保存 · Tab 切换方式 · Ctrl+U 清空 · Esc 取消"))
+	} else {
+		lines = append(lines, "", m.theme.MutedText.Render("Enter 保存 · Ctrl+U 清空 · Esc 取消"))
+	}
+
+	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n")), inputLineRel, cursorOff
 }
 
 // --- Multi-path Copy Modal ---
@@ -1412,7 +1478,7 @@ func (m Model) renderHelpModal() string {
 		"  c / C              复制 cd '<path>'  |  复制 agy --resume 命令",
 		"  o                  在 Finder 中打开项目目录",
 		"  t / g / d          管理标签  |  调整/新建/删除分区  |  迁目录（支持 Tab 补全）",
-		"  p / r / n(N) / x   置顶  |  别名  |  备注  |  维护（压缩或删除会话）",
+		"  p / r / n(N) / x   置顶  |  重命名/别名  |  备注  |  维护（压缩或删除会话）",
 		"  ? / q              打开帮助  |  退出",
 		"",
 		m.theme.MutedText.Render("行内搜索语法"),

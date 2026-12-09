@@ -49,6 +49,7 @@ func newRootCmd() *cobra.Command {
 		newListCmd(),
 		newSearchCmd(),
 		newPathCmd(),
+		newRenameCmd(),
 		newTagCmd(),
 		newSectionCmd(),
 		newRollbackCmd(),
@@ -344,6 +345,31 @@ func newPathCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&flagCopy, "copy", false, "同时复制到剪贴板")
 	return cmd
+}
+
+func newRenameCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "rename <id-prefix> <new-title>",
+		Short: "重命名 CLI 对话标题（同步写入 agy 原生存储）",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _, st, err := loadAppContext()
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			id, err := resolveSessionID(cfg, args[0])
+			if err != nil {
+				return err
+			}
+			if err := agy.RenameConversation(config.ExpandHome(cfg.CLIHome), id, args[1]); err != nil {
+				return err
+			}
+			_ = st.SetAlias(id, "")
+			fmt.Printf("✓ 已重命名会话 %s -> %s\n", id[:min(8, len(id))], args[1])
+			return nil
+		},
+	}
 }
 
 func newTagCmd() *cobra.Command {

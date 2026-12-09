@@ -975,3 +975,67 @@ func TestSectionModalCreateAndDelete(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameModalPrefillsTitleAndSyncToggle(t *testing.T) {
+	cfgDir := t.TempDir()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	cfg := config.DefaultConfig()
+	tracker := NewCursorTracker()
+	now := time.Now()
+	sessions := model.BuildSessions([]agy.RawSession{
+		{
+			ID:             "s1",
+			Title:          "原始对话标题",
+			WorkspacePaths: []string{"/Users/demo/work/proj-a"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      5,
+		},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	m := Model{
+		cfg:           cfg,
+		metaStore:     st,
+		theme:         DefaultTheme(),
+		width:         120,
+		height:        36,
+		collapsed:     make(map[string]bool),
+		excerpts:      make(map[string]string),
+		cursorTracker: tracker,
+		filter:        model.FilterState{GroupByProject: true},
+		allSessions:   sessions,
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	m = updated.(Model)
+	if m.activeModal != modalInput || m.inputModal.Input.Value() != "原始对话标题" {
+		t.Fatalf("expected 'r' to prefill '原始对话标题', got modal=%v val=%q", m.activeModal, m.inputModal.Input.Value())
+	}
+	if !m.inputModal.SyncNative {
+		t.Fatal("expected SyncNative=true by default for CLI session")
+	}
+	view := m.View()
+	if !strings.Contains(view, "当前标题") || !strings.Contains(view, "同步修改 agy 原生标题") {
+		t.Fatalf("expected reference title and sync toggle in view, got:\n%s", view)
+	}
+	active, _, _ := tracker.Snapshot()
+	if !active {
+		t.Fatal("expected IME cursor tracker active on rename input")
+	}
+
+	// Tab toggles between native rename and alias-only
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	if m.inputModal.SyncNative {
+		t.Fatal("expected Tab to toggle SyncNative to false")
+	}
+}

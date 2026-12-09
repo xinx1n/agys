@@ -1080,8 +1080,8 @@ func (m Model) renderWithModalOverlay() string {
 		modalStr, cursorOff = m.renderDirModal()
 		inputLineRel = 2
 	case modalInput:
-		modalStr, cursorOff = m.renderInputModal()
-		inputLineRel = 2
+		modalStr, inputLineRel, cursorOff = m.renderInputModal()
+		colPad = 5 // border(1) + padLeft(2) + rail("┃ ", 2)
 	case modalPaths:
 		modalStr = m.renderPathsModal()
 	case modalMaint:
@@ -1568,7 +1568,7 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 	lines = append(lines, m.theme.MutedText.Render("Space/Enter 折叠展开 · y 复制目录 · o 打开 · g 分区 · d 迁目录"))
 
 	maxLines := max(2, outerH-2)
-	secHint := m.theme.MutedText.Render("r 别名 · p 置顶 · o 打开 · x 压缩/删除")
+	secHint := m.theme.MutedText.Render("r 重命名 · p 置顶 · o 打开 · x 压缩/删除")
 	if len(lines)+2 <= maxLines {
 		lines = append(lines, "", secHint)
 	}
@@ -1691,7 +1691,7 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 	}
 
 	maxLines := max(2, outerH-2)
-	secHint := m.theme.MutedText.Render("r 别名 · p 置顶 · o 打开 · x 压缩/删除")
+	secHint := m.theme.MutedText.Render("r 重命名 · p 置顶 · o 打开 · x 压缩/删除")
 	if len(lines)+2 <= maxLines {
 		lines = append(lines, "", secHint)
 	}
