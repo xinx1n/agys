@@ -1,60 +1,49 @@
 # agys — Antigravity CLI (`agy`) 终端会话管理器
 
-`agys` 是一个专为 `agy` CLI 打造的终端 TUI + CLI 会话管理工具，支持按分区（基于 `~/.config/agys/config.toml` 目录规则自动归类，也可在 TUI 中按 `g` 一键添加规则）、自定义标签（默认为空，按 `t` 自由添加）、对话正文全文检索（FTS5）、一键复制项目路径以及安全地按目标目录恢复会话。
+`agys` 是专为 [`agy`](https://antigravity.google) CLI 打造的终端 TUI 与 CLI 会话管理工具，解决会话数量增多后难以检索、难以按项目/工作/个人分类以及项目改名/挪位后目录失效的问题。
 
-## 安装与运行
+## 核心特性
+
+- **项目目录汇集 & 时间线双视图**：默认按项目目录自动聚合并支持折叠状态持久化，按 `m` 一键切换时间线平铺。
+- **分区（Section）+ 标签（Tag）混合整理**：在 `~/.config/agys/config.toml` 用路径 Glob 规则自动归类「工作 / 个人 / 临时」，支持 TUI 内新建/删除分区（`g`）与自由标签（`t`）。
+- **智能搜索与 FTS5 全文检索**：支持模糊搜索、行内语法（`#标签`、`@路径`、`sec:分区`、`ft:正文`）及 `Tab` 自动补全，支持 `Ctrl+F` 检索对话正文。
+- **安全原地迁移目录 & 自动备份回滚**：项目文件夹改名或移动后，按 `d` 可自动探测附近同级目录并 `Tab` 补全磁盘路径，安全原地重绑 `agy` 目录并自动备份，随时可用 `agys rollback` 还原。
+- **原生体验 & 自动同步**：全键盘 + 鼠标操作、原生输入法光标跟随、每 2 秒后台自动同步 `agy` 变更，以及一键复制路径 / `cd` 命令与原地 `agy --resume` 恢复。
+
+## 安装
 
 使用 Go 直接安装：
 ```bash
 go install github.com/xinx1n/agys/cmd/agys@latest
 ```
 
-或从源码编译：
+或从源码编译安装到 `~/.local/bin/agys`：
 ```bash
 make build
-make install   # 安装到 ~/.local/bin/agys
+make install
 ```
 
-直接运行：
-```bash
-agys
-```
-
-可选在 `~/.zshrc` 中加入以下配置，使退出 `agy` 后当前终端也留在目标项目目录：
+可选在 `~/.zshrc` 中加入以下配置，使退出 `agy` 后父终端也留在目标项目目录：
 ```zsh
 eval "$(agys config shell-init)"
 ```
 
-## 核心快捷键
+## 高频快捷键速查
 
-- `1`..`9` / `Tab`：切换分区 Tab（全部 / 工作 / 个人 / 临时 / 未分类）
-- `m` / `z`：切换 **项目目录分组 ↔ 时间线** 视图 / 全部折叠或展开项目组（自动记忆折叠状态）
-- `Space` / `←` / `→`：折叠或展开当前项目组（在子会话上按 `←`/`h` 跳回所属项目组）
-- `/` / `Ctrl+F` / `Ctrl+L`：实时模糊搜索（支持 `#标签`、`sec:work`、`@路径`、`>7d`、`<24h`、`ft:正文`）/ 切换 FTS5 全文检索 / 清空筛选
-- `f` / `s` / `a` / `v` / `R`：高级筛选抽屉 / 切换排序 / 切换 CLI+App / 窄屏切详情 / 立即手动刷新（后台每 2 秒也会自动检测 `agy` 变更并同步）
-- `Enter`：自动进入项目目录并拉起 `agy --resume <id>`（若设置了覆盖目录，自动附带 `--add-dir`）
-- `y` / `Y`：复制项目路径到剪贴板（`Y` 选择多目录）
-- `c` / `C`：复制 `cd '<path>'` / 复制 `agy --resume <id>`
-- `o`：在 Finder 中打开项目目录
-- `t` / `g` / `d`：管理标签 / 调整、新建或删除分区 / 原地迁移会话或项目组目录（自动备份可回滚）或设置逻辑映射
-- `p` / `r` / `n` / `x`：置顶 / 设置别名 / 编辑备注 / 压缩或清理会话
-- `?` / `q`：查看帮助 / 退出
+| 按键 | 功能 |
+| :--- | :--- |
+| `Enter` | 进入项目目录并恢复 `agy --resume`（在项目标题行按 `Enter` / `Space` 折叠或展开） |
+| `m` / `z` | 切换「项目分组 ↔ 时间线」视图 / 全部折叠或展开项目组 |
+| `/` / `Ctrl+F` | 实时模糊搜索（`#`/`@`/`sec:` 支持 `Tab` 补全）/ 切换 FTS5 对话正文检索 |
+| `f` / `s` / `v` | 高级筛选抽屉 / 切换排序 / 显示或隐藏右侧详情面板 |
+| `y` / `c` / `o` | 复制项目路径 / 复制 `cd '<path>'` / 在 Finder 中打开目录 |
+| `t` / `g` / `d` | 管理标签 / 调整、新建或删除分区 / 原地迁移目录或逻辑映射 |
+| `p` / `r` / `n` / `x` | 置顶 / 设置别名 / 编辑备注 / 维护（压缩或永久删除会话） |
+| `R` / `?` / `q` | 立即手动刷新 / 打开完整帮助 / 退出 |
 
-## 非交互子命令
-
-```bash
-agys ls -s work --tag backend
-agys ls --json
-agys search 关键字
-agys path <id-prefix> --copy
-agys tag ls
-agys section ls            # 列出所有分区
-agys section add 学习      # 新建分区
-agys rollback              # 列出目录迁移备份
-agys rollback --latest     # 回滚最近一次目录迁移
-```
+> 完整快捷键、行内搜索语法、目录迁移原理、CLI 子命令及配置说明请阅读：👉 **[完整使用手册 (docs/GUIDE.md)](docs/GUIDE.md)**
 
 ## 数据安全与平台支持
 
-- **严格只读**：`agys` 以只读模式访问 `~/.gemini/antigravity-cli/`，不会修改 `agy` 原生数据库或会话文件；所有标签、分区规则、别名、备注与逻辑覆盖目录均保存在 `~/.config/agys/`。
-- **平台兼容**：支持 macOS 与 Linux。`o` 键在 macOS 默认调用 `open` 打开目录，Linux 用户可在 `~/.config/agys/config.toml` 中设置 `open_command = "xdg-open"`；剪贴板支持 `pbcopy` 与 OSC 52。
+- **只读优先**：日常浏览与检索对 `~/.gemini/antigravity-cli/` 保持严格只读；标签、备注、别名、折叠状态与逻辑覆盖均独立存储在 `~/.config/agys/`。仅在主动执行 `d` 原地迁移或 `x` 压缩/清理时才会写入（原地迁移前强制完整备份至 `~/.config/agys/backups/`）。
+- **平台支持**：支持 macOS 与 Linux。`o` 键在 macOS 默认调用 `open`，Linux 用户可在 `config.toml` 设置 `open_command = "xdg-open"`；剪贴板支持 `pbcopy` 与 OSC 52。
