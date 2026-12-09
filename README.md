@@ -2,6 +2,8 @@
 
 `agys` 是专为 [`agy`](https://antigravity.google) CLI 打造的终端 TUI 与 CLI 会话管理工具，解决会话数量增多后难以检索、难以按项目/工作/个人分类以及项目改名/挪位后目录失效的问题。
 
+![agys 主界面预览（项目分组视图与会话详情）](docs/images/overview.png)
+
 ## 核心特性
 
 - **项目目录汇集 & 时间线双视图**：默认按项目目录自动聚合并支持折叠状态持久化，按 `m` 一键切换时间线平铺。
@@ -63,6 +65,14 @@ eval "$(agys config shell-init)"
 | `r` / `?` / `q` | 立即手动刷新 / 打开完整帮助 / 退出 |
 
 > 完整快捷键、行内搜索语法、目录迁移原理、CLI 子命令及配置说明请阅读：👉 **[完整使用手册 (docs/GUIDE.md)](docs/GUIDE.md)**
+
+## 界面预览
+
+### FTS5 对话正文全文检索与命中片段高亮 (`Ctrl+F`)
+![FTS5 全文检索预览](docs/images/search-fts.png)
+
+### 目录原地迁移与附近目录探测 (`d`)
+![目录原地迁移预览](docs/images/relocate.png)
 
 ## 数据安全与平台支持
 
