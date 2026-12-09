@@ -10,17 +10,38 @@
 - **安全原地迁移目录 & 自动备份回滚**：项目文件夹改名或移动后，按 `d` 可自动探测附近同级目录并 `Tab` 补全磁盘路径，安全原地重绑 `agy` 目录并自动备份，随时可用 `agys rollback` 还原。
 - **原生体验 & 自动同步**：全键盘 + 鼠标操作、原生输入法光标跟随、每 2 秒后台自动同步 `agy` 变更，以及一键复制路径 / `cd` 命令与原地 `agy --resume` 恢复。
 
-## 安装
+## 安装与升级
 
-使用 Go 直接安装：
+### 1. Homebrew（macOS / Linux 推荐）
+```bash
+# 安装
+brew install xinx1n/tap/agys
+
+# 升级
+brew upgrade agys
+```
+
+### 2. 一键安装脚本（无需 Go / Homebrew）
+下载 GitHub Release 对应架构预编译二进制并校验 SHA256，安装到 `~/.local/bin/agys`（升级只需重跑同一命令）：
+```bash
+curl -fsSL https://raw.githubusercontent.com/xinx1n/agys/master/scripts/install.sh | sh
+```
+
+### 3. `go install`（Go 开发者）
 ```bash
 go install github.com/xinx1n/agys/cmd/agys@latest
 ```
 
-或从源码编译安装到 `~/.local/bin/agys`：
+### 4. 从源码编译
 ```bash
-make build
-make install
+git clone https://github.com/xinx1n/agys.git
+cd agys
+make install   # 安装到 ~/.local/bin/agys
+```
+
+查看当前版本：
+```bash
+agys --version
 ```
 
 可选在 `~/.zshrc` 中加入以下配置，使退出 `agy` 后父终端也留在目标项目目录：

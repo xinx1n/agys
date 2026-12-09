@@ -1,0 +1,54 @@
+version: 2
+
+project_name: agys
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: agys
+    main: ./cmd/agys
+    binary: agys
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+brews:
+  - name: agys
+    repository:
+      owner: xinx1n
+      name: homebrew-tap
+      branch: master
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Formula
+    skip_upload: "{{ if not .Env.HOMEBREW_TAP_GITHUB_TOKEN }}true{{ else }}auto{{ end }}"
+    homepage: "https://github.com/xinx1n/agys"
+    description: "Terminal session manager (TUI & CLI) for Antigravity CLI (agy)"
+    license: "MIT"
+    test: |
+      system "#{bin}/agys", "--version"

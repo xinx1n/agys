@@ -237,6 +237,12 @@ agys config init            # 初始化默认配置文件
 agys config shell-init      # 输出 zsh cd-on-exit 包装函数
 ```
 
+### `agys version` / `--version`
+```bash
+agys --version              # 输出精简版本号
+agys version                # 输出版本号、commit 与构建时间
+```
+
 ---
 
 ## 9. 配置文件与本地数据目录

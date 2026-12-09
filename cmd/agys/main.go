@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -17,6 +18,36 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 )
+
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
+func resolveVersionInfo() (ver, rev, built string) {
+	ver, rev, built = version, commit, date
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if ver == "dev" && info.Main.Version != "" && info.Main.Version != "(devel)" {
+			ver = info.Main.Version
+		}
+		for _, s := range info.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				if rev == "none" && len(s.Value) >= 7 {
+					rev = s.Value[:7]
+				} else if rev == "none" && s.Value != "" {
+					rev = s.Value
+				}
+			case "vcs.time":
+				if built == "unknown" && s.Value != "" {
+					built = s.Value
+				}
+			}
+		}
+	}
+	return ver, rev, built
+}
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
@@ -32,10 +63,12 @@ func newRootCmd() *cobra.Command {
 		flagDirFile string
 	)
 
+	ver, _, _ := resolveVersionInfo()
 	root := &cobra.Command{
-		Use:   "agys",
-		Short: "Antigravity CLI (agy) 终端会话管理器",
-		Long:  "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。",
+		Use:     "agys",
+		Version: ver,
+		Short:   "Antigravity CLI (agy) 终端会话管理器",
+		Long:    "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTUI(flagAll, flagSection, flagDirFile)
 		},
@@ -54,8 +87,20 @@ func newRootCmd() *cobra.Command {
 		newSectionCmd(),
 		newRollbackCmd(),
 		newConfigCmd(),
+		newVersionCmd(),
 	)
 	return root
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "显示版本与构建信息",
+		Run: func(cmd *cobra.Command, args []string) {
+			ver, rev, built := resolveVersionInfo()
+			fmt.Printf("agys %s (commit: %s, built: %s)\n", ver, rev, built)
+		},
+	}
 }
 
 func loadAppContext() (*config.Config, string, *store.Store, error) {
