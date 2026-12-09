@@ -56,8 +56,9 @@ func (g ProjectGroup) HumanAge(now time.Time) string {
 	return FormatSessionTime(g.LatestModified, now)
 }
 
-// BuildProjectGroups groups sessions by EffectiveDir and sorts groups according to sortField.
-func BuildProjectGroups(sessions []Session, sortField SortField) []ProjectGroup {
+// BuildProjectGroups groups sessions by EffectiveDir and sorts groups according to sortField and sortAsc.
+func BuildProjectGroups(sessions []Session, sortField SortField, sortAsc ...bool) []ProjectGroup {
+	asc := len(sortAsc) > 0 && sortAsc[0]
 	order := make([]string, 0)
 	byKey := make(map[string]*ProjectGroup)
 
@@ -111,7 +112,7 @@ func BuildProjectGroups(sessions []Session, sortField SortField) []ProjectGroup 
 	out := make([]ProjectGroup, 0, len(order))
 	for _, k := range order {
 		grp := byKey[k]
-		sortSessions(grp.Sessions, sortField)
+		sortSessions(grp.Sessions, sortField, asc)
 		out = append(out, *grp)
 	}
 
@@ -125,13 +126,19 @@ func BuildProjectGroups(sessions []Session, sortField SortField) []ProjectGroup 
 		}
 		switch sortField {
 		case SortUserInput:
-			return a.LatestUserInput.After(b.LatestUserInput)
+			return compareTime(a.LatestUserInput, b.LatestUserInput, asc)
 		case SortSize:
+			if asc {
+				return a.TotalSizeBytes < b.TotalSizeBytes
+			}
 			return a.TotalSizeBytes > b.TotalSizeBytes
 		case SortSteps:
+			if asc {
+				return a.MaxSteps < b.MaxSteps
+			}
 			return a.MaxSteps > b.MaxSteps
 		default:
-			return a.LatestModified.After(b.LatestModified)
+			return compareTime(a.LatestModified, b.LatestModified, asc)
 		}
 	})
 

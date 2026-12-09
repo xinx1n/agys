@@ -27,6 +27,7 @@ const (
 	modalInput
 	modalPaths
 	modalMaint
+	modalSort
 	modalHelp
 )
 
@@ -1487,6 +1488,123 @@ func (m Model) renderMaintModal() string {
 	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
+// --- Sort Picker Modal ---
+
+type sortModalState struct {
+	Cursor int
+	Asc    bool
+}
+
+func (m *Model) openSortModal() {
+	m.activeModal = modalSort
+	m.sortModal = sortModalState{
+		Cursor: int(m.filter.Sort),
+		Asc:    m.filter.SortAsc,
+	}
+}
+
+func (m Model) updateSortModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	apply := func(idx int) (tea.Model, tea.Cmd) {
+		if idx < 0 || idx > 3 {
+			idx = 0
+		}
+		m.filter.Sort = model.SortField(idx)
+		m.filter.SortAsc = m.sortModal.Asc
+		m.applyFilter()
+		m.persistSortState()
+		m.activeModal = modalNone
+		return m, m.showToast("排序: "+m.filter.Sort.LabelWithOrder(m.filter.SortAsc), false)
+	}
+
+	switch msg.String() {
+	case "esc", "q", "s":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "k":
+		if m.sortModal.Cursor > 0 {
+			m.sortModal.Cursor--
+		}
+		return m, nil
+	case "down", "j":
+		if m.sortModal.Cursor < 3 {
+			m.sortModal.Cursor++
+		}
+		return m, nil
+	case "left", "right", "h", "l", " ", "tab":
+		m.sortModal.Asc = !m.sortModal.Asc
+		return m, nil
+	case "1":
+		return apply(0)
+	case "2":
+		return apply(1)
+	case "3":
+		return apply(2)
+	case "4":
+		return apply(3)
+	case "enter":
+		return apply(m.sortModal.Cursor)
+	}
+	return m, nil
+}
+
+func (m Model) renderSortModal() string {
+	type sortOpt struct {
+		key  string
+		name string
+		desc string
+	}
+	opts := []sortOpt{
+		{"[1]", "修改时间", "最近更新"},
+		{"[2]", "用户输入", "最近提问"},
+		{"[3]", "体积大小", "磁盘占用"},
+		{"[4]", "对话步数", "交互轮次"},
+	}
+
+	w := min(60, max(44, m.width-8))
+	innerW := w - 6
+	var lines []string
+	lines = append(lines, m.theme.SectionHeader.Render("排序方式"))
+	lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))))
+	lines = append(lines, "")
+	lines = append(lines, m.theme.MutedText.Render("排序字段"))
+
+	for i, opt := range opts {
+		focused := i == m.sortModal.Cursor
+		active := model.SortField(i) == m.filter.Sort
+		rail := "  "
+		if focused {
+			rail = m.theme.AccentRail.Render("┃") + " "
+		}
+		dot := m.theme.MutedText.Render("○")
+		if active {
+			dot = lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
+		}
+		label := fmt.Sprintf("%s %-8s  %s", opt.key, opt.name, opt.desc)
+		if focused {
+			lines = append(lines, rail+dot+" "+m.theme.TitleSelected.Render(label))
+		} else {
+			lines = append(lines, rail+dot+" "+m.theme.Title.Render(label))
+		}
+	}
+
+	lines = append(lines, "")
+	lines = append(lines, m.theme.MutedText.Render("排序方向"))
+	descDot := lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
+	ascDot := m.theme.MutedText.Render("○")
+	descTxt := m.theme.TitleSelected.Render("降序 ↓（大→小 / 新→旧）")
+	ascTxt := m.theme.MutedText.Render("升序 ↑（小→大 / 旧→新）")
+	if m.sortModal.Asc {
+		descDot = m.theme.MutedText.Render("○")
+		ascDot = lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
+		descTxt = m.theme.MutedText.Render("降序 ↓（大→小 / 新→旧）")
+		ascTxt = m.theme.TitleSelected.Render("升序 ↑（小→大 / 旧→新）")
+	}
+	lines = append(lines, "  "+descDot+" "+descTxt+"   "+ascDot+" "+ascTxt)
+	lines = append(lines, "")
+	lines = append(lines, m.theme.MutedText.Render("↑/↓ 或 1-4 选字段 · ←/→/Space 切升降序 · Enter 确认 · Esc 取消"))
+	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
+}
+
 // --- Help Modal ---
 
 func (m Model) renderHelpModal() string {
@@ -1515,7 +1633,7 @@ func (m Model) renderHelpModal() string {
 		{"Ctrl+F", "切换正文全文检索"},
 		{"f", "打开高级筛选抽屉"},
 		{"Ctrl+L", "清空搜索与筛选"},
-		{"s", "切换排序方式"},
+		{"s / S", "选择排序 / 翻转升降序"},
 		{"a", "切换 CLI / 全部范围"},
 	}
 

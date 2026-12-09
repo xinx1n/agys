@@ -131,3 +131,42 @@ func TestFormatSessionTime(t *testing.T) {
 		}
 	}
 }
+
+func TestSortFieldAscDescAndNullsLast(t *testing.T) {
+	now := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	cfg := config.DefaultConfig()
+	sessions := BuildSessions([]agy.RawSession{
+		{ID: "pinned", Title: "Pinned", WorkspacePaths: []string{"/p/pin"}, LastModified: now.Add(-48 * time.Hour), DiskSizeBytes: 100, StepCount: 1, AppDataDir: "antigravity-cli"},
+		{ID: "small", Title: "Small", WorkspacePaths: []string{"/p/a"}, LastModified: now.Add(-10 * time.Hour), DiskSizeBytes: 200, StepCount: 2, AppDataDir: "antigravity-cli"},
+		{ID: "large", Title: "Large", WorkspacePaths: []string{"/p/b"}, LastModified: now.Add(-1 * time.Hour), DiskSizeBytes: 5000, StepCount: 20, AppDataDir: "antigravity-cli"},
+		{ID: "zero", Title: "ZeroTime", WorkspacePaths: []string{"/p/z"}, LastModified: time.Time{}, DiskSizeBytes: 50, StepCount: 3, AppDataDir: "antigravity-cli"},
+	}, map[string]store.SessionMeta{
+		"pinned": {Pinned: true},
+	}, cfg)
+
+	// Size ascending: pinned first, then 50 < 200 < 5000
+	ascSize := ApplyFilter(sessions, FilterState{Sort: SortSize, SortAsc: true}, nil, now)
+	if ascSize[0].Raw.ID != "pinned" || ascSize[1].Raw.ID != "zero" || ascSize[2].Raw.ID != "small" || ascSize[3].Raw.ID != "large" {
+		t.Fatalf("unexpected SortSize asc order: %v, %v, %v, %v", ascSize[0].Raw.ID, ascSize[1].Raw.ID, ascSize[2].Raw.ID, ascSize[3].Raw.ID)
+	}
+
+	// Modified ascending: pinned first, then small (-10h) < large (-1h), zero time stays last
+	ascMod := ApplyFilter(sessions, FilterState{Sort: SortModified, SortAsc: true}, nil, now)
+	if ascMod[0].Raw.ID != "pinned" || ascMod[1].Raw.ID != "small" || ascMod[2].Raw.ID != "large" || ascMod[3].Raw.ID != "zero" {
+		t.Fatalf("unexpected SortModified asc order (zero should be last): %v, %v, %v, %v", ascMod[0].Raw.ID, ascMod[1].Raw.ID, ascMod[2].Raw.ID, ascMod[3].Raw.ID)
+	}
+
+	// ParseSortField
+	if sf, ok := ParseSortField("size"); !ok || sf != SortSize {
+		t.Fatalf("ParseSortField(size) = (%v, %v)", sf, ok)
+	}
+	if _, ok := ParseSortField("unknown"); ok {
+		t.Fatal("expected ParseSortField(unknown) to return false")
+	}
+
+	// BuildProjectGroups ascending by size: pinned group first, then small (200) < large (5000)
+	groups := BuildProjectGroups(sessions, SortSize, true)
+	if groups[0].Key != "/p/pin" || groups[1].Key != "/p/z" || groups[2].Key != "/p/a" || groups[3].Key != "/p/b" {
+		t.Fatalf("unexpected group order: %v, %v, %v, %v", groups[0].Key, groups[1].Key, groups[2].Key, groups[3].Key)
+	}
+}

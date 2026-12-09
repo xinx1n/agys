@@ -1100,3 +1100,118 @@ func TestChineseIMEPunctuationShortcuts(t *testing.T) {
 		}
 	}
 }
+
+func TestSortModalAndPersistence(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("AGYS_CONFIG_DIR", cfgDir)
+	cliDir := filepath.Join(cfgDir, "cli")
+	if err := os.MkdirAll(cliDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(cliDir, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	_, err = db.Exec(`
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);
+	INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, last_user_input_time, app_data_dir)
+	VALUES ('11111111-1111-1111-1111-111111111111', 'Demo', 5, '2026-12-09 10:00:00+00:00', '["file:///Users/demo/work/proj"]', '2026-12-09 10:00:00+00:00', 'antigravity-cli');
+	`)
+	db.Close()
+	if err != nil {
+		t.Fatalf("init test db: %v", err)
+	}
+	cfg := config.DefaultConfig()
+	cfg.CLIHome = cliDir
+	cfg.AppHome = ""
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	m, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	m.width = 120
+	m.height = 36
+
+	// Press 's' -> opens Sort modal
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	m = updated.(Model)
+	if m.activeModal != modalSort {
+		t.Fatalf("expected modalSort after 's', got %v", m.activeModal)
+	}
+	sortView := m.renderSortModal()
+	if !strings.Contains(sortView, "排序方式") || !strings.Contains(sortView, "降序 ↓") || !strings.Contains(sortView, "升序 ↑") {
+		t.Fatalf("unexpected sort modal render:\n%s", sortView)
+	}
+
+	// Move down twice (to 体积大小), toggle direction with Space (to Asc), press Enter
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" ")})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+
+	if m.activeModal != modalNone || m.filter.Sort != model.SortSize || !m.filter.SortAsc {
+		t.Fatalf("expected SortSize Asc after confirm, got modal=%v sort=%v asc=%v", m.activeModal, m.filter.Sort, m.filter.SortAsc)
+	}
+	if view := m.View(); !strings.Contains(view, "体积↑") {
+		t.Fatalf("expected header pill '体积↑', got:\n%s", view)
+	}
+
+	// Press 'S' -> instant direction flip back to Desc
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("S")})
+	m = updated.(Model)
+	if m.filter.Sort != model.SortSize || m.filter.SortAsc {
+		t.Fatalf("expected 'S' to flip to Desc, got sort=%v asc=%v", m.filter.Sort, m.filter.SortAsc)
+	}
+
+	// Press 's' then '4' -> quick pick SortSteps Desc
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	m = updated.(Model)
+	if m.activeModal != modalNone || m.filter.Sort != model.SortSteps || m.filter.SortAsc {
+		t.Fatalf("expected quick pick '4' to select SortSteps Desc, got modal=%v sort=%v asc=%v", m.activeModal, m.filter.Sort, m.filter.SortAsc)
+	}
+
+	// Press 'S' -> flip to SortSteps Asc, then reload NewModel and verify persistence
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("S")})
+	m = updated.(Model)
+
+	m2, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel reload: %v", err)
+	}
+	if m2.filter.Sort != model.SortSteps || !m2.filter.SortAsc {
+		t.Fatalf("expected persisted sort (SortSteps, Asc=true), got sort=%v asc=%v", m2.filter.Sort, m2.filter.SortAsc)
+	}
+}

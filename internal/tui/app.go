@@ -121,6 +121,7 @@ type Model struct {
 	inputModal   inputModalState
 	pathsModal   pathsModalState
 	maintModal   maintModalState
+	sortModal    sortModalState
 
 	toastText string
 	toastErr  bool
@@ -150,6 +151,14 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 	}
 	if val, ok, err := metaStore.GetUIState("group_by_project"); err == nil && ok {
 		initialFilter.GroupByProject = (val == "true")
+	}
+	if val, ok, err := metaStore.GetUIState("sort_field"); err == nil && ok {
+		if sf, valid := model.ParseSortField(val); valid {
+			initialFilter.Sort = sf
+		}
+	}
+	if val, ok, err := metaStore.GetUIState("sort_asc"); err == nil && ok {
+		initialFilter.SortAsc = (val == "true")
 	}
 
 	m := Model{
@@ -235,6 +244,18 @@ func (m *Model) applyFilter() {
 	m.rebuildEntries()
 }
 
+func (m *Model) persistSortState() {
+	if m.metaStore == nil {
+		return
+	}
+	_ = m.metaStore.SetUIState("sort_field", m.filter.Sort.Key())
+	val := "false"
+	if m.filter.SortAsc {
+		val = "true"
+	}
+	_ = m.metaStore.SetUIState("sort_asc", val)
+}
+
 func (m *Model) rebuildEntries() {
 	var prevSessionID string
 	var prevGroupKey string
@@ -246,7 +267,7 @@ func (m *Model) rebuildEntries() {
 
 	m.entries = m.entries[:0]
 	if m.filter.GroupByProject {
-		m.groups = model.BuildProjectGroups(m.filtered, m.filter.Sort)
+		m.groups = model.BuildProjectGroups(m.filtered, m.filter.Sort, m.filter.SortAsc)
 		for gi := range m.groups {
 			h := 1
 			if gi > 0 {
@@ -498,6 +519,8 @@ func (m Model) updateModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updatePathsModal(msg)
 	case modalMaint:
 		return m.updateMaintModal(msg)
+	case modalSort:
+		return m.updateSortModal(msg)
 	case modalHelp:
 		if msg.String() == "esc" || msg.String() == "?" || msg.String() == "？" || msg.String() == "q" {
 			m.activeModal = modalNone
@@ -835,9 +858,14 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "s":
-		m.filter.Sort = m.filter.Sort.Next()
+		m.openSortModal()
+		return m, nil
+
+	case "S":
+		m.filter.SortAsc = !m.filter.SortAsc
 		m.applyFilter()
-		return m, m.showToast("排序: "+m.filter.Sort.Label(), false)
+		m.persistSortState()
+		return m, m.showToast("排序: "+m.filter.Sort.LabelWithOrder(m.filter.SortAsc), false)
 
 	case "a":
 		m.filter.IncludeApp = !m.filter.IncludeApp
@@ -1086,6 +1114,8 @@ func (m Model) renderWithModalOverlay() string {
 		modalStr = m.renderPathsModal()
 	case modalMaint:
 		modalStr = m.renderMaintModal()
+	case modalSort:
+		modalStr = m.renderSortModal()
 	case modalHelp:
 		modalStr = m.renderHelpModal()
 	}
@@ -1140,7 +1170,7 @@ func (m *Model) renderTopBar() string {
 	right := strings.Join([]string{
 		m.theme.HeaderPill.Render(viewPill),
 		m.theme.HeaderPill.Render(srcPill),
-		m.theme.HeaderPill.Render(m.filter.Sort.Label()),
+		m.theme.HeaderPill.Render(m.filter.Sort.LabelWithOrder(m.filter.SortAsc)),
 	}, " ")
 
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)

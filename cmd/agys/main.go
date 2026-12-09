@@ -139,6 +139,7 @@ func newListCmd() *cobra.Command {
 		flagQuery string
 		flagAll   bool
 		flagSort  string
+		flagAsc   bool
 		flagLimit int
 	)
 
@@ -164,15 +165,7 @@ func newListCmd() *cobra.Command {
 			}
 			sessions := model.BuildSessions(raw, metaMap, cfg)
 
-			sortField := model.SortModified
-			switch strings.ToLower(flagSort) {
-			case "user":
-				sortField = model.SortUserInput
-			case "size":
-				sortField = model.SortSize
-			case "steps":
-				sortField = model.SortSteps
-			}
+			sortField, _ := model.ParseSortField(flagSort)
 
 			state := model.FilterState{
 				SectionID:    flagSec,
@@ -180,6 +173,7 @@ func newListCmd() *cobra.Command {
 				SelectedTags: flagTags,
 				Query:        flagQuery,
 				Sort:         sortField,
+				SortAsc:      flagAsc,
 			}
 
 			var ftsHits map[string]agy.FTSHit
@@ -219,6 +213,7 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&flagQuery, "query", "q", "", "搜索关键字或行内筛选语法")
 	cmd.Flags().BoolVar(&flagAll, "all", false, "包含 App 会话")
 	cmd.Flags().StringVar(&flagSort, "sort", "modified", "排序方式: modified|user|size|steps")
+	cmd.Flags().BoolVar(&flagAsc, "asc", false, "升序排列（默认降序）")
 	cmd.Flags().IntVar(&flagLimit, "limit", 0, "最多显示条数")
 	return cmd
 }

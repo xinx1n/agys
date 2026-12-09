@@ -20,21 +20,64 @@ const (
 	SortSteps
 )
 
-func (s SortField) Label() string {
+func (s SortField) Name() string {
 	switch s {
 	case SortUserInput:
-		return "用户输入↓"
+		return "用户输入"
 	case SortSize:
-		return "体积↓"
+		return "体积"
 	case SortSteps:
-		return "步数↓"
+		return "步数"
 	default:
-		return "修改时间↓"
+		return "修改时间"
+	}
+}
+
+func (s SortField) LabelWithOrder(asc bool) string {
+	if asc {
+		return s.Name() + "↑"
+	}
+	return s.Name() + "↓"
+}
+
+func (s SortField) Label() string {
+	return s.LabelWithOrder(false)
+}
+
+func (s SortField) Key() string {
+	switch s {
+	case SortUserInput:
+		return "user"
+	case SortSize:
+		return "size"
+	case SortSteps:
+		return "steps"
+	default:
+		return "modified"
+	}
+}
+
+func ParseSortField(k string) (SortField, bool) {
+	switch strings.ToLower(strings.TrimSpace(k)) {
+	case "modified":
+		return SortModified, true
+	case "user", "user_input":
+		return SortUserInput, true
+	case "size":
+		return SortSize, true
+	case "steps":
+		return SortSteps, true
+	default:
+		return SortModified, false
 	}
 }
 
 func (s SortField) Next() SortField {
 	return (s + 1) % 4
+}
+
+func (s SortField) Prev() SortField {
+	return (s + 3) % 4
 }
 
 // FilterState holds all active TUI/CLI filtering and sorting criteria.
@@ -51,6 +94,7 @@ type FilterState struct {
 	Query          string
 	FullTextMode   bool
 	Sort           SortField
+	SortAsc        bool
 }
 
 // ParsedQuery holds structured tokens extracted from the search input.
@@ -244,7 +288,7 @@ func ApplyFilter(sessions []Session, state FilterState, ftsHits map[string]agy.F
 		return out
 	}
 
-	sortSessions(candidates, state.Sort)
+	sortSessions(candidates, state.Sort, state.SortAsc)
 	return candidates
 }
 
@@ -264,7 +308,17 @@ func hasAllTags(sessionTags, required []string) bool {
 	return true
 }
 
-func sortSessions(list []Session, field SortField) {
+func compareTime(a, b time.Time, asc bool) bool {
+	if a.IsZero() != b.IsZero() {
+		return !a.IsZero()
+	}
+	if asc {
+		return a.Before(b)
+	}
+	return a.After(b)
+}
+
+func sortSessions(list []Session, field SortField, asc bool) {
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
 		if a.Meta.Pinned != b.Meta.Pinned {
@@ -272,13 +326,19 @@ func sortSessions(list []Session, field SortField) {
 		}
 		switch field {
 		case SortUserInput:
-			return a.Raw.LastUserInput.After(b.Raw.LastUserInput)
+			return compareTime(a.Raw.LastUserInput, b.Raw.LastUserInput, asc)
 		case SortSize:
+			if asc {
+				return a.Raw.DiskSizeBytes < b.Raw.DiskSizeBytes
+			}
 			return a.Raw.DiskSizeBytes > b.Raw.DiskSizeBytes
 		case SortSteps:
+			if asc {
+				return a.Raw.StepCount < b.Raw.StepCount
+			}
 			return a.Raw.StepCount > b.Raw.StepCount
 		default:
-			return a.Raw.LastModified.After(b.Raw.LastModified)
+			return compareTime(a.Raw.LastModified, b.Raw.LastModified, asc)
 		}
 	})
 }

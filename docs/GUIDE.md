@@ -135,7 +135,7 @@
 - **自动后台同步与手动刷新**：
   - `agys` 每 2 秒通过轻量文件指纹检测 `agy` 数据库与 `annotations/` 变更；若你在其他终端重命名或新建了对话，`agys` 会自动同步并提示 `↻ 已同步最新会话`；
   - 按 `r` 可立即手动强制刷新。
-- **数据范围与排序**：按 `a` 切换是否包含 Antigravity App 会话；按 `s` 循环切换排序（修改时间 / 用户输入时间 / 体积 / 步数）。
+- **数据范围与排序**：按 `a` 切换是否包含 Antigravity App 会话；按 `s` 打开排序弹窗选择字段（修改时间 / 用户输入 / 体积 / 步数）及升降序，按 `S` 快速翻转当前升降序（自动记忆排序偏好）。
 
 ---
 
@@ -153,7 +153,7 @@
 | `Space` / `Enter`（项目组上） | 折叠或展开当前项目组 |
 | `←`/`h` 与 `→`/`l` | 子会话跳回所属项目组；项目组折叠/展开 |
 | `v` | 切换显示/隐藏右侧详情面板 |
-| `s` / `a` / `r` | 循环切换排序 / 切换 CLI+App 范围 / 手动刷新 |
+| `s` / `S` / `a` / `r` | 选择排序与升降序 / 翻转升降序 / 切换 CLI+App 范围 / 手动刷新 |
 | `?` / `q`（`Ctrl+c`） | 打开帮助 / 退出 |
 
 ### 搜索与筛选
@@ -191,7 +191,7 @@ agys [--all] [-s <section-id>] [--dir-file <path>]
 
 ### `agys ls`（别名 `list`）
 ```bash
-agys ls [-s <section-id>] [--tag <tag>] [-q <query>] [--all] [--sort modified|user|size|steps] [--limit N] [--json]
+agys ls [-s <section-id>] [--tag <tag>] [-q <query>] [--all] [--sort modified|user|size|steps] [--asc] [--limit N] [--json]
 ```
 
 ### `agys search <query>`
