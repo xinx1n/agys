@@ -48,6 +48,7 @@ type Theme struct {
 	SectionHeader  lipgloss.Style
 	KeyCap         lipgloss.Style
 	KeyDesc        lipgloss.Style
+	FooterSep      lipgloss.Style
 	ToastOK        lipgloss.Style
 	ToastErr       lipgloss.Style
 	ModalBox       lipgloss.Style
@@ -185,12 +186,13 @@ func DefaultTheme() Theme {
 
 		KeyCap: lipgloss.NewStyle().
 			Bold(true).
-			Foreground(secondary).
-			Background(surface).
-			Padding(0, 1),
+			Foreground(accent),
 
 		KeyDesc: lipgloss.NewStyle().
 			Foreground(muted),
+
+		FooterSep: lipgloss.NewStyle().
+			Foreground(border),
 
 		ToastOK: lipgloss.NewStyle().
 			Bold(true).

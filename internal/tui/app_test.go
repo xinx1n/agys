@@ -163,7 +163,12 @@ func TestBarCursorInput(t *testing.T) {
 func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	m := Model{
 		theme: DefaultTheme(),
-		width: 120,
+		width: 140,
+		filter: model.FilterState{
+			GroupByProject: true,
+		},
+		entries:  []listEntry{{Kind: entrySession, GroupIdx: 0, SessionIdx: 0}},
+		groups:   []model.ProjectGroup{{Name: "proj", Sessions: []model.Session{{DisplayTitle: "s1"}}}},
 	}
 	footer := m.renderFooter()
 	if strings.ContainsRune(footer, '\uFFFD') {
@@ -172,10 +177,31 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	if w := lipgloss.Width(footer); w > m.width {
 		t.Fatalf("footer width %d exceeds %d", w, m.width)
 	}
-	for _, want := range []string{"分组", "全折叠", "分区", "备注", "目录"} {
+	for _, want := range []string{"时间线", "全折叠", "分区", "备注", "目录", "刷新"} {
 		if !strings.Contains(footer, want) {
-			t.Fatalf("expected wide footer to contain %q, got %q", want, footer)
+			t.Fatalf("expected grouped session footer to contain %q, got %q", want, footer)
 		}
+	}
+
+	// On project group header: shows 展开/折叠 and omits session-only 备注
+	m.entries = []listEntry{{Kind: entryGroupHeader, GroupIdx: 0, SessionIdx: -1}}
+	groupFooter := m.renderFooter()
+	if !strings.Contains(groupFooter, "展开/折叠") || !strings.Contains(groupFooter, "刷新") {
+		t.Fatalf("expected group footer to contain 展开/折叠 and 刷新, got %q", groupFooter)
+	}
+	if strings.Contains(groupFooter, "备注") {
+		t.Fatalf("expected group footer to omit session-only 备注, got %q", groupFooter)
+	}
+
+	// Flat mode: shows 分组 and omits 全折叠
+	m.filter.GroupByProject = false
+	m.entries = []listEntry{{Kind: entrySession, SessionIdx: 0}}
+	flatFooter := m.renderFooter()
+	if !strings.Contains(flatFooter, "分组") || !strings.Contains(flatFooter, "备注") {
+		t.Fatalf("expected flat footer to contain 分组 and 备注, got %q", flatFooter)
+	}
+	if strings.Contains(flatFooter, "全折叠") {
+		t.Fatalf("expected flat footer to omit 全折叠, got %q", flatFooter)
 	}
 
 	m.width = 60
@@ -293,7 +319,7 @@ func TestToastInSearchBarKeepsFooterVisible(t *testing.T) {
 		t.Fatalf("search bar width %d exceeds %d", w, m.width)
 	}
 	footer := m.renderFooter()
-	if !strings.Contains(footer, "恢复") || !strings.Contains(footer, "分组") {
+	if !strings.Contains(footer, "恢复") || !strings.Contains(footer, "分组") || !strings.Contains(footer, "刷新") {
 		t.Fatalf("expected footer shortcuts to remain visible during toast, got: %q", footer)
 	}
 }

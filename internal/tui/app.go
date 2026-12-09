@@ -1540,29 +1540,70 @@ func highlightTerm(line, term string, style lipgloss.Style) string {
 }
 
 func (m Model) renderFooter() string {
-	hints := []struct{ k, d string }{
-		{"Enter", "恢复"},
-		{"y", "路径"},
-		{"c", "cd"},
-		{"m", "分组"},
-		{"z", "全折叠"},
-		{"t", "标签"},
-		{"g", "分区"},
-		{"n", "备注"},
-		{"d", "目录"},
-		{"/", "搜索"},
-		{"^F", "全文"},
-		{"f", "筛选"},
-		{"s", "排序"},
-		{"?", "帮助"},
-		{"q", "退出"},
+	type hint struct{ k, d string }
+	var hints []hint
+
+	_, onGroup := m.selectedGroupHeader()
+	switch {
+	case onGroup:
+		hints = []hint{
+			{"Enter", "展开/折叠"},
+			{"y", "路径"},
+			{"c", "cd"},
+			{"o", "打开"},
+			{"m", "时间线"},
+			{"z", "全折叠"},
+			{"R", "刷新"},
+			{"/", "搜索"},
+			{"f", "筛选"},
+			{"s", "排序"},
+			{"?", "帮助"},
+			{"q", "退出"},
+		}
+	case m.filter.GroupByProject:
+		hints = []hint{
+			{"Enter", "恢复"},
+			{"y", "路径"},
+			{"c", "cd"},
+			{"m", "时间线"},
+			{"z", "全折叠"},
+			{"t", "标签"},
+			{"g", "分区"},
+			{"n", "备注"},
+			{"d", "目录"},
+			{"R", "刷新"},
+			{"/", "搜索"},
+			{"f", "筛选"},
+			{"s", "排序"},
+			{"?", "帮助"},
+			{"q", "退出"},
+		}
+	default:
+		hints = []hint{
+			{"Enter", "恢复"},
+			{"y", "路径"},
+			{"c", "cd"},
+			{"m", "分组"},
+			{"t", "标签"},
+			{"g", "分区"},
+			{"n", "备注"},
+			{"d", "目录"},
+			{"R", "刷新"},
+			{"/", "搜索"},
+			{"f", "筛选"},
+			{"s", "排序"},
+			{"?", "帮助"},
+			{"q", "退出"},
+		}
 	}
+
+	sep := m.theme.FooterSep.Render(" · ")
 	var line string
 	for _, h := range hints {
 		item := m.theme.KeyCap.Render(h.k) + " " + m.theme.KeyDesc.Render(h.d)
 		next := item
 		if line != "" {
-			next = line + "  " + item
+			next = line + sep + item
 		}
 		if m.width > 0 && lipgloss.Width(next) > m.width {
 			break
