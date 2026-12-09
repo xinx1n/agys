@@ -828,15 +828,15 @@ func TestDirModalRelocateAndBatchUI(t *testing.T) {
 	m.filtered = m.allSessions
 	(&m).rebuildEntries()
 
-	// 1. On session without override: Mode 1 should show [1] 原地迁移目录, [2] 仅逻辑映射, NO [3], NO Handoff
+	// 1. On session without override: Mode 1 should show [1] 直接修改 agy 关联目录, [2] 仅在 agys 内映射, NO [3], NO Handoff
 	(&m).openDirModal()
 	m.dirModal.Mode = 1
 	m.dirModal.ChosenDir = "/tmp"
 	v1, _ := m.renderDirModal()
-	if !strings.Contains(v1, "原地迁移目录") || !strings.Contains(v1, "仅逻辑映射") {
-		t.Fatalf("expected relocate and logical override options, got:\n%s", v1)
+	if !strings.Contains(v1, "直接修改 agy 关联目录") || !strings.Contains(v1, "仅在 agys 内映射") {
+		t.Fatalf("expected direct update and agys mapping options, got:\n%s", v1)
 	}
-	if strings.Contains(v1, "清除逻辑映射") || strings.Contains(v1, "Handoff") {
+	if strings.Contains(v1, "清除 agys 目录映射") || strings.Contains(v1, "Handoff") {
 		t.Fatalf("expected no clear-override (when unset) and no Handoff, got:\n%s", v1)
 	}
 	// Every line in Mode 1 must fit within modal width (no ugly orphan wraps like "fork)")
@@ -846,24 +846,24 @@ func TestDirModalRelocateAndBatchUI(t *testing.T) {
 		}
 	}
 
-	// 2. When HasOverride is true, [3] 清除逻辑映射 appears
+	// 2. When HasOverride is true, [3] 清除 agys 目录映射 appears
 	m.dirModal.HasOverride = true
 	v2, _ := m.renderDirModal()
-	if !strings.Contains(v2, "清除逻辑映射") {
+	if !strings.Contains(v2, "清除 agys 目录映射") {
 		t.Fatalf("expected clear-override option when HasOverride=true, got:\n%s", v2)
 	}
 
-	// 3. On Project Group Header: opens batch relocate
+	// 3. On Project Group Header: opens batch directory update
 	m.activeModal = modalNone
 	m.cursor = 0 // group header
 	(&m).openDirModal()
 	if !m.dirModal.IsBatch || len(m.dirModal.SessionIDs) != 1 {
-		t.Fatalf("expected batch relocate on group header, got isBatch=%v ids=%v", m.dirModal.IsBatch, m.dirModal.SessionIDs)
+		t.Fatalf("expected batch directory update on group header, got isBatch=%v ids=%v", m.dirModal.IsBatch, m.dirModal.SessionIDs)
 	}
 	m.dirModal.Mode = 1
 	vBatch, _ := m.renderDirModal()
-	if !strings.Contains(vBatch, "批量原地迁移目录") {
-		t.Fatalf("expected batch relocate option, got:\n%s", vBatch)
+	if !strings.Contains(vBatch, "批量修改 agy 关联目录") {
+		t.Fatalf("expected batch directory update option, got:\n%s", vBatch)
 	}
 
 	// 4. Tab completion inside d modal drills into subdirectories on disk
@@ -1299,7 +1299,7 @@ func TestI18nEnglishRendering(t *testing.T) {
 		t.Fatalf("unexpected English section modal:\n%s", secv)
 	}
 	(&m).openDirModal()
-	if dv, _ := m.renderDirModal(); !strings.Contains(dv, "Relocate Directory") {
+	if dv, _ := m.renderDirModal(); !strings.Contains(dv, "Change Session Directory") {
 		t.Fatalf("unexpected English dir modal:\n%s", dv)
 	}
 	(&m).openInputModal(inputAlias)

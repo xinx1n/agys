@@ -11,7 +11,7 @@ This guide covers all TUI interactions, workflows, keybindings, inline search sy
 - [2. Dual Views & Section Tabs](#2-dual-views--section-tabs)
 - [3. Search, Inline Syntax & FTS5 Full-Text](#3-search-inline-syntax--fts5-full-text)
 - [4. Sections & Tags](#4-sections--tags)
-- [5. Directory Relocation & Recovery (`d` / `rollback`)](#5-directory-relocation--recovery-d--rollback)
+- [5. Changing Session Directory & Recovery (`d` / `rollback`)](#5-changing-session-directory--recovery-d--rollback)
 - [6. Session Actions, Sync & Maintenance](#6-session-actions-sync--maintenance)
 - [7. Complete Keybindings Reference](#7-complete-keybindings-reference)
 - [8. Non-Interactive CLI Subcommands](#8-non-interactive-cli-subcommands)
@@ -23,7 +23,7 @@ This guide covers all TUI interactions, workflows, keybindings, inline search sy
 
 `agys` reads Antigravity CLI (`agy`) metadata (`conversation_summaries.db`, `annotations/*.pbtxt`, `conversations/*.pb`, and optional Antigravity App sessions) and keeps all user annotations in its own SQLite sidecar (`~/.config/agys/meta.db`) and `~/.config/agys/config.toml`:
 - **Safe by default**: Daily browsing, tagging, pinning, aliasing, and filtering never write to `agy` files.
-- **Explicit write-back when desired**: Native `agy` storage is only modified when you confirm in-place directory relocation (`d`), native rename (`R` / `agys rename`), or maintenance (`x` compact/delete).
+- **Explicit write-back when desired**: Native `agy` storage is only modified when you confirm updating a session's directory (`d`), native rename (`R` / `agys rename`), or maintenance (`x` compact/delete).
 - **Automatic language detection**: Detects English or Simplified Chinese from `--lang`, `AGYS_LANG`, `config.toml`, POSIX `LC_*`/`LANG`, and macOS `AppleLanguages` (even when terminal `LANG` is neutral `C.UTF-8`).
 
 ---
@@ -73,13 +73,13 @@ Press `t` on a session to toggle existing tags or create new `#tags`.
 
 ---
 
-## 5. Directory Relocation & Recovery (`d` / `rollback`)
+## 5. Changing Session Directory & Recovery (`d` / `rollback`)
 
-When a project folder is renamed or moved on disk, `agys` flags it with `✗ Directory missing` and lets you rebind it via `d`:
+When a project folder is renamed or moved on disk, `agys` flags it with `✗ Directory missing` and lets you update the session's recorded directory via `d`:
 - **Type & Complete**: Automatically probes nearby sibling folders on disk (`Nearby`), supports `Tab` filesystem completion (`On Disk`), and lists known project directories (`Project`).
-- **Action 1 — Relocate in-place (Recommended)**: Rebinds the workspace URI inside `conversations/*.pb` and `conversation_summaries.db` directly without creating duplicate forked sessions. Automatically backs up every touched file to `~/.config/agys/backups/<backup-id>/` first so you can undo anytime with `agys rollback <backup-id>` or `agys rollback --latest`.
-- **Action 2 — Logical override only**: Keeps `agy` files untouched and passes `--add-dir <target>` when resuming.
-- **Batch Relocation**: Pressing `d` on a project group header relocates all CLI sessions in that group at once.
+- **Action 1 — Update `agy` directory directly (Recommended)**: Updates the recorded workspace path inside `conversations/*.pb` and `conversation_summaries.db` directly without touching your project files or creating duplicate forked sessions. Automatically backs up every touched `agy` file to `~/.config/agys/backups/<backup-id>/` first so you can undo anytime with `agys rollback <backup-id>` or `agys rollback --latest`.
+- **Action 2 — Map in `agys` only**: Keeps `agy` files untouched and passes `--add-dir <target>` when resuming.
+- **Batch Update**: Pressing `d` on a project group header updates the directory for all CLI sessions in that group at once.
 
 ---
 
@@ -134,7 +134,7 @@ When a project folder is renamed or moved on disk, `agys` flags it with `✗ Dir
 | `o` | Open project directory |
 | `t` | Manage session tags |
 | `g` | Assign or manage sections |
-| `d` | Relocate directory / set logical override / batch relocate |
+| `d` | Change session directory / map in `agys` only / batch update |
 | `p` / `R` / `n` (`N`) | Pin / rename (native `agy` or alias) / edit note |
 | `x` | Compact or permanently delete session |
 
@@ -207,7 +207,7 @@ agys version                # print version, commit, and build timestamp
 Default configuration directory is `~/.config/agys/` (overridable via `AGYS_CONFIG_DIR`):
 - `config.toml`: language preference (`language = "auto" | "en" | "zh"`), sections & path glob rules, `default_source`, `open_command`.
 - `meta.db`: SQLite sidecar storing tags, notes, aliases, pins, section overrides, logical directory overrides, and TUI state (collapsed groups, view mode, sort field/direction).
-- `backups/`: automatic snapshots and `manifest.json` created before each in-place directory relocation (`d`).
+- `backups/`: automatic snapshots and `manifest.json` created before updating `agy` directories (`d`).
 
 Example `config.toml`:
 ```toml

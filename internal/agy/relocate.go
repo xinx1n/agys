@@ -66,7 +66,7 @@ func EncodeFileURI(absPath string) string {
 // creating a complete restorable backup beforehand.
 func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 	if len(req.SessionIDs) == 0 {
-		return nil, errors.New(i18n.T("no sessions specified for relocation", "未指定需要迁移的会话"))
+		return nil, errors.New(i18n.T("no sessions specified to update", "未指定需要修改目录的会话"))
 	}
 	newDir := filepath.Clean(strings.TrimSpace(req.NewDir))
 	if newDir == "" || newDir == "." {
@@ -80,7 +80,7 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 	if strings.TrimSpace(req.OldDir) != "" {
 		oldDir = filepath.Clean(strings.TrimSpace(req.OldDir))
 		if oldDir == newDir {
-			return nil, errors.New(i18n.T("target directory is the same as the original directory", "目标目录与原目录相同，无需迁移"))
+			return nil, errors.New(i18n.T("target directory is the same as the original directory", "目标目录与原目录相同，无需修改"))
 		}
 	}
 
@@ -124,7 +124,7 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		}
 		if strings.Contains(strings.ToUpper(status), "RUNNING") {
 			roDB.Close()
-			return nil, fmt.Errorf(i18n.T("session %s is RUNNING; finish it before relocating", "会话 %s 正在运行中 (RUNNING)，请先结束对话再迁移目录"), id[:min(8, len(id))])
+			return nil, fmt.Errorf(i18n.T("session %s is RUNNING; finish it before changing directory", "会话 %s 正在运行中 (RUNNING)，请先结束对话再修改目录"), id[:min(8, len(id))])
 		}
 		var uris []string
 		if wsJSON != "" && wsJSON != "[]" {

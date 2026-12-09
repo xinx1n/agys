@@ -938,7 +938,7 @@ func (m *Model) openDirModal() {
 			}
 		}
 		if len(cliIDs) == 0 {
-			m.setToastImmediate(i18n.T("No CLI sessions to relocate in this group", "该项目组内没有可迁移的 CLI 会话"), true)
+			m.setToastImmediate(i18n.T("No CLI sessions to update in this group", "该项目组内没有可修改目录的 CLI 会话"), true)
 			return
 		}
 		state = dirModalState{
@@ -1015,7 +1015,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "1":
 			if !m.dirModal.IsCLI {
 				m.activeModal = modalNone
-				return m, m.showToast(i18n.T("Only CLI sessions support directory relocation", "仅 CLI 会话支持原地迁移目录"), true)
+				return m, m.showToast(i18n.T("Only CLI sessions support updating agy directory directly", "仅 CLI 会话支持直接修改 agy 关联目录"), true)
 			}
 			cfgDir, err := config.ConfigDir()
 			if err != nil {
@@ -1029,7 +1029,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				NewDir:     m.dirModal.ChosenDir,
 			})
 			if err != nil {
-				return m, m.showToast(i18n.T("Relocation failed: ", "迁移失败: ")+err.Error(), true)
+				return m, m.showToast(i18n.T("Update directory failed: ", "修改目录失败: ")+err.Error(), true)
 			}
 			for _, id := range res.RelocatedIDs {
 				_ = m.metaStore.SetOverrideDir(id, "")
@@ -1038,7 +1038,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			_ = m.reloadAllSessions()
 			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 			m.activeModal = modalNone
-			return m, m.showToast(i18n.Tf("✓ Relocated %d sessions (backup: %s)", "✓ 已原地迁移 %d 条会话 (备份: %s)", len(res.RelocatedIDs), res.BackupID), false)
+			return m, m.showToast(i18n.Tf("✓ Updated directory for %d sessions (backup: %s)", "✓ 已修改 %d 条会话的关联目录 (备份: %s)", len(res.RelocatedIDs), res.BackupID), false)
 
 		case "2":
 			if m.dirModal.IsBatch {
@@ -1046,11 +1046,11 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			if err := m.metaStore.SetOverrideDir(m.dirModal.SessionIDs[0], m.dirModal.ChosenDir); err != nil {
 				m.activeModal = modalNone
-				return m, m.showToast(i18n.T("Failed to set logical override: ", "设置逻辑映射失败: ")+err.Error(), true)
+				return m, m.showToast(i18n.T("Failed to save directory mapping: ", "保存目录映射失败: ")+err.Error(), true)
 			}
 			m.reloadMetaAndApply()
 			m.activeModal = modalNone
-			return m, m.showToast(i18n.T("✓ Set logical directory override (--add-dir on resume)", "✓ 已设置逻辑映射 (恢复时将附带 --add-dir)"), false)
+			return m, m.showToast(i18n.T("✓ Saved agys directory mapping (--add-dir on resume)", "✓ 已保存 agys 目录映射 (恢复时将附带 --add-dir)"), false)
 
 		case "3":
 			if m.dirModal.IsBatch || !m.dirModal.HasOverride {
@@ -1059,7 +1059,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			_ = m.metaStore.SetOverrideDir(m.dirModal.SessionIDs[0], "")
 			m.reloadMetaAndApply()
 			m.activeModal = modalNone
-			return m, m.showToast(i18n.T("✓ Cleared override, restored original directory", "✓ 已清除逻辑映射，恢复原始目录"), false)
+			return m, m.showToast(i18n.T("✓ Cleared directory mapping, restored original directory", "✓ 已清除目录映射，恢复原始目录"), false)
 		}
 		return m, nil
 	}
@@ -1134,7 +1134,7 @@ func (m Model) renderDirModal() (string, int) {
 	innerW := max(24, w-6)
 	var sb strings.Builder
 	if m.dirModal.Mode == 1 {
-		sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Choose Directory Action", "选择目录变更方式")) + "\n")
+		sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Choose How to Update Directory", "选择目录修改方式")) + "\n")
 		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", innerW)) + "\n")
 		sb.WriteString(m.theme.MutedText.Render(i18n.T("Item    ", "对象  ")) + truncateWidth(m.dirModal.Title, max(20, innerW-8)) + "\n")
 		targetLines := wrapWidth(config.ContractHome(m.dirModal.ChosenDir), max(20, innerW-8))
@@ -1149,17 +1149,17 @@ func (m Model) renderDirModal() (string, int) {
 
 		recPill := m.theme.HeaderPillOn.Render(i18n.T("Recommended", "推荐"))
 		if m.dirModal.IsBatch {
-			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Batch relocate in-place", "[1] 批量原地迁移目录")) + " " + recPill + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render(i18n.Tf("Rebind %d sessions in agy storage (auto-backup & rollback)", "重绑组内 %d 条对话的 agy 目录，自动备份可回滚", len(m.dirModal.SessionIDs))) + "\n\n")
+			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Batch update agy directory", "[1] 批量修改 agy 关联目录")) + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(i18n.Tf("Update agy directory for %d sessions in this group (auto-backup & rollback)", "更新组内 %d 条对话的 agy 目录路径，自动备份可回滚", len(m.dirModal.SessionIDs))) + "\n\n")
 			sb.WriteString(m.theme.MutedText.Render(i18n.T("Press 1 to run · Esc back", "按 1 执行 · Esc 返回")))
 		} else {
-			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Relocate in-place", "[1] 原地迁移目录")) + " " + recPill + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Rebind agy directory directly (auto-backup, no fork)", "直接重绑 agy 目录，自动备份可回滚，不产生 fork")) + "\n\n")
-			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[2] Logical override only", "[2] 仅逻辑映射")) + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Keep agy files untouched; pass --add-dir on resume", "不修改 agy 文件，恢复会话时自动附带 --add-dir")) + "\n")
+			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Update agy directory directly", "[1] 直接修改 agy 关联目录")) + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Update the session's recorded path directly (auto-backup, no fork)", "直接更新会话记录中的目录路径，自动备份可回滚，不产生 fork")) + "\n\n")
+			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[2] Map in agys only", "[2] 仅在 agys 内映射")) + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Keep agy files untouched; pass --add-dir on resume", "不改动 agy 文件，恢复会话时自动附带 --add-dir")) + "\n")
 			if m.dirModal.HasOverride {
-				sb.WriteString("\n  " + m.theme.Title.Render(i18n.T("[3] Clear logical override", "[3] 清除逻辑映射")) + "\n")
-				sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Remove override and restore original agy directory", "移除覆盖记录，恢复显示 agy 原始目录")) + "\n")
+				sb.WriteString("\n  " + m.theme.Title.Render(i18n.T("[3] Clear agys directory mapping", "[3] 清除 agys 目录映射")) + "\n")
+				sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Remove mapping and restore original agy directory", "移除映射记录，恢复显示 agy 原始目录")) + "\n")
 				sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Press 1 / 2 / 3 · Esc back", "按 1 / 2 / 3 执行 · Esc 返回")))
 			} else {
 				sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Press 1 / 2 · Esc back", "按 1 / 2 执行 · Esc 返回")))
@@ -1168,7 +1168,7 @@ func (m Model) renderDirModal() (string, int) {
 		return m.theme.ModalBox.Width(w).Render(sb.String()), -1
 	}
 
-	sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Relocate Directory — ", "更改关联目录 — ")+truncateWidth(m.dirModal.Title, max(16, innerW-21))) + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Change Session Directory — ", "修改会话目录 — ")+truncateWidth(m.dirModal.Title, max(16, innerW-26))) + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", innerW)) + "\n")
 	inView, cursorOff := renderBarInputWithOffset(m.dirModal.Input, true, m.theme, m.cursorTracker != nil)
 	sb.WriteString(inView + "\n\n")
@@ -1656,7 +1656,7 @@ func (m Model) renderHelpModal() string {
 	manageItems := []helpItem{
 		{"t", i18n.T("Manage session tags", "管理会话标签")},
 		{"g", i18n.T("Manage & assign sections", "调整 / 新建 / 删除分区")},
-		{"d", i18n.T("Relocate dir (Tab comp)", "迁移目录（Tab 补全）")},
+		{"d", i18n.T("Change dir (Tab comp)", "修改会话目录（Tab 补全）")},
 		{"v", i18n.T("Toggle detail pane", "显隐右侧详情面板")},
 		{"r", i18n.T("Refresh session list", "刷新会话列表")},
 		{"? / q", i18n.T("Close help / quit", "关闭帮助 / 退出")},

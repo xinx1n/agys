@@ -1588,7 +1588,7 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 	}
 
 	lines = append(lines, "")
-	lines = append(lines, m.theme.MutedText.Render(i18n.T("Space/Enter fold · y copy path · o open · g section · d relocate", "Space/Enter 折叠展开 · y 复制目录 · o 打开 · g 分区 · d 迁目录")))
+	lines = append(lines, m.theme.MutedText.Render(i18n.T("Space/Enter fold · y copy path · o open · g section · d change dir", "Space/Enter 折叠展开 · y 复制目录 · o 打开 · g 分区 · d 改目录")))
 
 	maxLines := max(2, outerH-2)
 	if len(lines) > maxLines {
@@ -1746,7 +1746,7 @@ func (m Model) renderFooter() string {
 			{"c", "cd"},
 			{"o", i18n.T("open", "打开")},
 			{"g", i18n.T("section", "分区")},
-			{"d", i18n.T("move", "迁目录")},
+			{"d", i18n.T("dir", "改目录")},
 			{"m", i18n.T("timeline", "时间线")},
 			{"z", i18n.T("fold all", "全折叠")},
 			{"r", i18n.T("refresh", "刷新")},

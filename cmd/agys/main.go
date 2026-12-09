@@ -87,7 +87,7 @@ func newRootCmd() *cobra.Command {
 		Use:     "agys",
 		Version: ver,
 		Short:   i18n.T("Terminal session manager for Antigravity CLI (agy)", "Antigravity CLI (agy) 终端会话管理器"),
-		Long:    i18n.T("agys — Terminal TUI & CLI to search, organize, relocate, and resume agy CLI sessions.", "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。"),
+		Long:    i18n.T("agys — Terminal TUI & CLI to search, organize, change session directories, and resume agy CLI sessions.", "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTUI(flagAll, flagSection, flagDirFile)
 		},
@@ -637,7 +637,7 @@ func newRollbackCmd() *cobra.Command {
 	var flagLatest bool
 	cmd := &cobra.Command{
 		Use:   "rollback [backup-id]",
-		Short: i18n.T("List or restore backups created before directory relocation", "列出或回滚原地迁移目录前的自动备份"),
+		Short: i18n.T("List or restore backups created before changing session directories", "列出或回滚修改会话目录前的自动备份"),
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfgDir, err := config.ConfigDir()
@@ -651,7 +651,7 @@ func newRollbackCmd() *cobra.Command {
 			}
 			if len(args) == 0 && !flagLatest {
 				if len(backups) == 0 {
-					fmt.Println(i18n.T("No directory relocation backups found.", "暂无目录迁移备份记录。"))
+					fmt.Println(i18n.T("No directory change backups found.", "暂无目录修改备份记录。"))
 					return nil
 				}
 				for _, b := range backups {
