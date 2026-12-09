@@ -463,17 +463,20 @@ func TestKeybindingAuditAndConsistency(t *testing.T) {
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
 
-	// Help modal documents m, z, r / n, p / x and fits within terminal widths
-	for _, width := range []int{120, 76} {
+	// Help modal documents keybindings without cramming or truncation and fits within terminal widths
+	for _, width := range []int{120, 96, 76} {
 		m.width = width
 		help := m.renderHelpModal()
-		for _, want := range []string{"m / M", "z / Z", "r / n", "p / x"} {
+		for _, want := range []string{"m / M", "z / Z", "Ctrl+F", "Ctrl+L", "Enter", "sec:work", "ft:关键词"} {
 			if !strings.Contains(help, want) {
 				t.Fatalf("width=%d: expected help modal to contain %q", width, want)
 			}
 		}
 		if gotW := lipgloss.Width(help); gotW > width {
 			t.Fatalf("width=%d: help modal width %d exceeds terminal width", width, gotW)
+		}
+		if strings.Contains(help, "...") || strings.Contains(help, "…") {
+			t.Fatalf("width=%d: help modal should not truncate descriptions:\n%s", width, help)
 		}
 	}
 }

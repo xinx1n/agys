@@ -1462,57 +1462,99 @@ func (m Model) renderHelpModal() string {
 	}
 	renderRow := func(it helpItem, keyColW int) string {
 		paddedKey := padRightWidth(it.key, keyColW)
-		return "  " + m.theme.KeyCap.Render(paddedKey) + "  " + it.desc
+		return "  " + m.theme.KeyCap.Render(paddedKey) + "  " + m.theme.SecondaryText.Render(it.desc)
 	}
 
 	navItems := []helpItem{
-		{"↑/↓ / j/k", "选择项目组或会话（支持滚轮）"},
-		{"Home/G / ^u/^d", "跳至顶部 / 底部 / 半页"},
-		{"m / M", "切换项目分组 ↔ 时间线视图"},
-		{"z / Z", "全部折叠 / 展开（自动记忆）"},
-		{"Space / ←/→ / h/l", "折叠或展开（← 回项目组）"},
-		{"1..9 / Tab/S-Tab", "切换分区 Tab"},
-		{"/ / Ctrl+F", "实时搜索 / 切换 FTS5 全文"},
-		{"Ctrl+L / f / s", "清空筛选 / 高级筛选 / 排序"},
-		{"a / v / R", "切换范围 / 切换详情 / 刷新"},
+		{"↑↓ / jk", "上下选择项目或会话"},
+		{"Home / G", "跳至顶部 / 底部"},
+		{"^u / ^d", "向上 / 向下翻半页"},
+		{"Space", "折叠 / 展开项目组"},
+		{"← / →", "回项目组或折叠 / 展开"},
+		{"m / M", "切换项目分组 / 时间线"},
+		{"z / Z", "全部折叠 / 全部展开"},
+		{"1..9 / Tab", "切换分区标签页"},
+	}
+
+	searchItems := []helpItem{
+		{"/", "实时搜索（Tab 补全）"},
+		{"Ctrl+F", "切换正文全文检索"},
+		{"f", "打开高级筛选抽屉"},
+		{"Ctrl+L", "清空搜索与筛选"},
+		{"s", "切换排序方式"},
+		{"a", "切换 CLI / 全部范围"},
 	}
 
 	actionItems := []helpItem{
-		{"Enter", "恢复会话（项目组上折叠）"},
-		{"y / Y", "复制路径（Y 选择多路径）"},
-		{"c / C", "复制 cd / agy --resume 命令"},
+		{"Enter", "进入目录并恢复会话"},
+		{"y / Y", "复制路径（Y 选多路径）"},
+		{"c / C", "复制 cd / resume 命令"},
 		{"o", "在 Finder 中打开目录"},
-		{"t / g", "管理标签 / 调整与新建分区"},
-		{"d", "迁移目录（支持 Tab 补全）"},
-		{"r / n", "重命名或别名 / 编辑备注"},
-		{"p / x", "置顶 / 维护（压缩或删除）"},
-		{"? / q", "打开或关闭帮助 / 退出"},
+		{"r", "重命名对话 / 别名"},
+		{"n", "编辑会话备注"},
+		{"p", "置顶 / 取消置顶"},
+		{"x", "压缩或删除会话"},
 	}
 
-	syntaxItems := []helpItem{
-		{"#标签  sec:work", "按标签或分区精确筛选"},
-		{"@路径  <24h  >7d  today", "按路径或时间范围筛选"},
-		{"ft:关键词", "FTS5 会话正文全文检索"},
+	manageItems := []helpItem{
+		{"t", "管理会话标签"},
+		{"g", "调整 / 新建 / 删除分区"},
+		{"d", "迁移目录（Tab 补全）"},
+		{"v", "显隐右侧详情面板"},
+		{"R", "刷新会话列表"},
+		{"? / q", "关闭帮助 / 退出"},
 	}
 
-	maxW := max(52, m.width-6)
-	twoCol := m.width >= 90
+	syntaxLeft := []helpItem{
+		{"#标签", "按标签筛选"},
+		{"@路径", "按目录路径筛选"},
+		{"<24h / >7d", "按时间筛选（支持 today）"},
+	}
+	syntaxRight := []helpItem{
+		{"sec:work", "按分区精确筛选"},
+		{"ft:关键词", "FTS5 正文全文检索"},
+		{"Tab", "输入 #/@/sec: 自动补全"},
+	}
 
-	if twoCol {
-		w := min(104, maxW)
+	renderHeader := func(innerW int) []string {
+		leftHdr := m.theme.SectionHeader.Render("agys 快捷键速查")
+		rightHdr := m.theme.MutedText.Render("按 ? 或 Esc 关闭")
+		gap := max(2, innerW-lipgloss.Width(leftHdr)-lipgloss.Width(rightHdr))
+		return []string{
+			leftHdr + strings.Repeat(" ", gap) + rightHdr,
+			m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))),
+		}
+	}
+
+	if m.width >= 96 {
+		w := min(98, max(90, m.width-6))
 		innerW := w - 6
-		colGap := 3
-		colW := (innerW - colGap) / 2
-		const keyColW = 18
+		sep := "  " + m.theme.Divider.Render("│") + "  "
+		sepW := lipgloss.Width(sep)
+		leftColW := (innerW - sepW + 3) / 2
+		rightColW := innerW - sepW - leftColW
+		const (
+			leftKeyW        = 10
+			rightKeyW       = 6
+			rightSyntaxKeyW = 9
+		)
 
 		leftLines := []string{m.theme.SectionHeader.Render("导航与视图")}
 		for _, it := range navItems {
-			leftLines = append(leftLines, truncateWidth(renderRow(it, keyColW), colW))
+			leftLines = append(leftLines, truncateWidth(renderRow(it, leftKeyW), leftColW))
+		}
+		leftLines = append(leftLines, "", m.theme.SectionHeader.Render("搜索与筛选"))
+		for _, it := range searchItems {
+			leftLines = append(leftLines, truncateWidth(renderRow(it, leftKeyW), leftColW))
 		}
 
-		rightLines := []string{m.theme.SectionHeader.Render("高频操作")}
+		rightLines := []string{m.theme.SectionHeader.Render("会话操作")}
 		for _, it := range actionItems {
-			rightLines = append(rightLines, truncateWidth(renderRow(it, keyColW), colW))
+			rightLines = append(rightLines, truncateWidth(renderRow(it, rightKeyW), rightColW))
+		}
+		rightLines = append(rightLines, "", m.theme.SectionHeader.Render("整理与界面"))
+		for _, it := range manageItems {
+			rightLines = append(rightLines, truncateWidth(renderRow(it, rightKeyW), rightColW))
 		}
 
 		for len(leftLines) < len(rightLines) {
@@ -1522,51 +1564,43 @@ func (m Model) renderHelpModal() string {
 			rightLines = append(rightLines, "")
 		}
 
-		sep := strings.Repeat(" ", colGap)
 		bodyLines := make([]string, 0, len(leftLines))
 		for i := range leftLines {
-			bodyLines = append(bodyLines, padRightWidth(leftLines[i], colW)+sep+rightLines[i])
+			bodyLines = append(bodyLines, padRightWidth(leftLines[i], leftColW)+sep+rightLines[i])
 		}
 
 		syntaxLines := []string{m.theme.SectionHeader.Render("行内搜索语法")}
-		for _, it := range syntaxItems {
-			syntaxLines = append(syntaxLines, truncateWidth(renderRow(it, 24), innerW))
+		for i := range syntaxLeft {
+			l := truncateWidth(renderRow(syntaxLeft[i], leftKeyW), leftColW)
+			r := truncateWidth(renderRow(syntaxRight[i], rightSyntaxKeyW), rightColW)
+			syntaxLines = append(syntaxLines, padRightWidth(l, leftColW)+sep+r)
 		}
 
-		lines := []string{
-			m.theme.SectionHeader.Render("agys 快捷键与搜索语法"),
-			m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))),
-			"",
-		}
+		lines := renderHeader(innerW)
+		lines = append(lines, "")
 		lines = append(lines, bodyLines...)
 		lines = append(lines, "")
 		lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))))
 		lines = append(lines, syntaxLines...)
-		lines = append(lines, "")
-		lines = append(lines, m.theme.MutedText.Render("按 ? 或 Esc 关闭帮助"))
 		return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
 	}
 
-	w := min(76, maxW)
+	w := min(72, max(48, m.width-6))
 	innerW := w - 6
-	const keyColW = 18
-	lines := []string{
-		m.theme.SectionHeader.Render("agys 快捷键与搜索语法"),
-		m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))),
-		"",
-		m.theme.SectionHeader.Render("导航与视图"),
+	const keyColW = 10
+	lines := renderHeader(innerW)
+
+	addSection := func(title string, items []helpItem) {
+		lines = append(lines, "", m.theme.SectionHeader.Render(title))
+		for _, it := range items {
+			lines = append(lines, truncateWidth(renderRow(it, keyColW), innerW))
+		}
 	}
-	for _, it := range navItems {
-		lines = append(lines, truncateWidth(renderRow(it, keyColW), innerW))
-	}
-	lines = append(lines, "", m.theme.SectionHeader.Render("高频操作"))
-	for _, it := range actionItems {
-		lines = append(lines, truncateWidth(renderRow(it, keyColW), innerW))
-	}
-	lines = append(lines, "", m.theme.SectionHeader.Render("行内搜索语法"))
-	for _, it := range syntaxItems {
-		lines = append(lines, truncateWidth(renderRow(it, 20), innerW))
-	}
-	lines = append(lines, "", m.theme.MutedText.Render("按 ? 或 Esc 关闭帮助"))
+	addSection("导航与视图", navItems)
+	addSection("搜索与筛选", searchItems)
+	addSection("会话操作", actionItems)
+	addSection("整理与界面", manageItems)
+	addSection("行内搜索语法", append(append([]helpItem{}, syntaxLeft...), syntaxRight...))
+
 	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
 }
