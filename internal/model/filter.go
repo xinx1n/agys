@@ -42,6 +42,7 @@ type FilterState struct {
 	SectionID      string
 	IncludeApp     bool
 	GroupByProject bool
+	ShowEmpty      bool
 	PinnedOnly     bool
 	RunningOnly    bool
 	MissingDirOnly bool
@@ -180,6 +181,9 @@ func ApplyFilter(sessions []Session, state FilterState, ftsHits map[string]agy.F
 		if !state.IncludeApp && !s.IsCLI {
 			continue
 		}
+		if !state.ShowEmpty && IsEmptyGhostSession(s) {
+			continue
+		}
 		if secFilter != SectionAll && !strings.EqualFold(s.SectionID, secFilter) {
 			continue
 		}
@@ -277,11 +281,27 @@ func sortSessions(list []Session, field SortField) {
 	})
 }
 
-// SectionCounts returns session counts per section ID respecting includeApp.
-func SectionCounts(sessions []Session, includeApp bool) map[string]int {
+// IsEmptyGhostSession returns true for 0-step untitled placeholder sessions with no user metadata.
+func IsEmptyGhostSession(s Session) bool {
+	return s.Raw.StepCount == 0 &&
+		s.Raw.Title == "" &&
+		s.Raw.Preview == "" &&
+		s.Raw.AnnotationTitle == "" &&
+		s.Meta.Alias == "" &&
+		!s.Meta.Pinned &&
+		len(s.Meta.Tags) == 0 &&
+		s.Meta.Note == ""
+}
+
+// SectionCounts returns session counts per section ID respecting includeApp and showEmpty.
+func SectionCounts(sessions []Session, includeApp bool, showEmpty ...bool) map[string]int {
+	allowEmpty := len(showEmpty) > 0 && showEmpty[0]
 	counts := make(map[string]int)
 	for _, s := range sessions {
 		if !includeApp && !s.IsCLI {
+			continue
+		}
+		if !allowEmpty && IsEmptyGhostSession(s) {
 			continue
 		}
 		counts[SectionAll]++

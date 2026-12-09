@@ -175,7 +175,7 @@ func (m *Model) reloadAllSessions() error {
 	}
 	m.metaMap = metaMap
 	m.allSessions = model.BuildSessions(raw, metaMap, m.cfg)
-	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp)
+	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp, m.filter.ShowEmpty)
 	m.applyFilter()
 	return nil
 }
@@ -191,7 +191,7 @@ func (m *Model) reloadMetaAndApply() {
 		raw[i] = s.Raw
 	}
 	m.allSessions = model.BuildSessions(raw, metaMap, m.cfg)
-	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp)
+	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp, m.filter.ShowEmpty)
 	m.applyFilter()
 }
 
@@ -832,8 +832,8 @@ func (m *Model) cycleTab(dir int) {
 }
 
 func (m Model) listViewportHeight() int {
-	// topbar(1) + search(3) + footer(1) + panel borders(2) + panel header(1) + divider(1)
-	return max(3, m.height-9)
+	// topbar(1) + search(3) + footer(1) + panel borders(2) + panel header(1) + divider(1) = 9
+	return max(2, m.height-9)
 }
 
 func (m *Model) ensureVisible() {
@@ -1021,7 +1021,7 @@ func (m Model) renderSearchBar() string {
 }
 
 func (m *Model) renderBody() string {
-	bodyHeight := max(6, m.height-6)
+	bodyHeight := max(6, m.height-5)
 	split := m.width >= 96 && m.showPreview
 
 	if !split {
@@ -1107,11 +1107,16 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 		}
 	}
 
+	maxInner := max(2, outerH-2)
+	if len(lines) > maxInner {
+		lines = lines[:maxInner]
+	}
+
 	style := m.theme.Panel
 	if !m.searchFocused {
 		style = m.theme.PanelFocused
 	}
-	return style.Width(innerW).Height(outerH - 2).Render(strings.Join(lines, "\n"))
+	return style.Width(innerW).Height(maxInner).MaxHeight(outerH).Render(strings.Join(lines, "\n"))
 }
 
 func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, contentW int) string {
@@ -1121,9 +1126,8 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 	}
 	pinIcon := ""
 	if g.HasPinned {
-		pinIcon = "★ "
+		pinIcon = lipgloss.NewStyle().Foreground(m.theme.Warning).Render("★ ")
 	}
-	countBadge := m.theme.GroupCount.Render(fmt.Sprintf("%d", len(g.Sessions)))
 	secDot := m.theme.SectionDot(g.SectionName, g.SectionColor)
 
 	nameStyle := m.theme.GroupTitle
@@ -1133,33 +1137,56 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 		prefix = m.theme.AccentRail.Render("┃") + " "
 	}
 
-	rightParts := secDot
+	rightText := fmt.Sprintf("%d 条", len(g.Sessions))
 	if g.ParentDir != "" {
 		maxParent := max(10, contentW/3)
-		rightParts += "  " + m.theme.MutedText.Render(truncateWidth(g.ParentDir, maxParent))
+		rightText += " · " + truncateWidth(g.ParentDir, maxParent)
 	}
-	rightW := lipgloss.Width(rightParts)
+	rightPart := m.theme.MutedText.Render(rightText)
+	rightW := lipgloss.Width(rightPart)
 
-	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + 1 + lipgloss.Width(countBadge)
+	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + 2 + lipgloss.Width(secDot)
 	nameMaxW := max(10, contentW-fixedLeft-rightW-2)
 	nameStr := nameStyle.Render(truncateWidth(g.Name, nameMaxW))
 
-	left := prefix + m.theme.MutedText.Render(chevron) + " " + pinIcon + nameStr + " " + countBadge
+	left := prefix + m.theme.MutedText.Render(chevron) + " " + pinIcon + nameStr + "  " + secDot
 	gap := max(1, contentW-lipgloss.Width(left)-rightW)
-	line := left + strings.Repeat(" ", gap) + rightParts
+	line := padRightWidth(left+strings.Repeat(" ", gap)+rightPart, contentW)
 	if selected {
-		return m.theme.CardSelected.Render(padRightWidth(line, contentW))
+		return m.theme.CardSelected.Render(line)
 	}
-	return line
+	return m.theme.GroupHeaderBg.Render(line)
+}
+
+func compactAge(t time.Time, now time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	d := now.Sub(t)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	case d < 30*24*time.Hour:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	default:
+		return t.Format("01-02")
+	}
 }
 
 func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW int, now time.Time) string {
-	prefix := "    "
+	prefix := "  " + m.theme.Divider.Render("│") + " "
 	if selected {
 		prefix = "  " + m.theme.AccentRail.Render("┃") + " "
 	}
 
-	statusIcon := m.theme.MutedText.Render("· ")
+	statusIcon := ""
 	if s.IsRunning {
 		statusIcon = lipgloss.NewStyle().Foreground(m.theme.Success).Render("● ")
 	} else if s.Meta.Pinned {
@@ -1182,7 +1209,7 @@ func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW
 		tagStr += " " + m.theme.TagChip.Render("改目录")
 	}
 
-	rightMeta := fmt.Sprintf("%s · %s", s.HumanAge(now), s.HumanSize())
+	rightMeta := fmt.Sprintf("%s · %s", compactAge(s.Raw.LastModified, now), s.HumanSize())
 	rightW := lipgloss.Width(rightMeta)
 
 	titleMaxW := max(10, contentW-lipgloss.Width(prefix)-lipgloss.Width(statusIcon)-lipgloss.Width(tagStr)-rightW-2)
@@ -1315,11 +1342,11 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 	lines = append(lines, "")
 	lines = append(lines, m.theme.MutedText.Render("提示: Space/Enter 折叠展开 · y 复制目录 · c 复制cd · o 打开 Finder"))
 
-	maxLines := max(4, outerH-2)
+	maxLines := max(2, outerH-2)
 	if len(lines) > maxLines {
 		lines = lines[:maxLines]
 	}
-	return m.theme.Panel.Width(innerW).Height(outerH - 2).Render(strings.Join(lines, "\n"))
+	return m.theme.Panel.Width(innerW).Height(maxLines).MaxHeight(outerH).Render(strings.Join(lines, "\n"))
 }
 
 func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) string {
@@ -1428,11 +1455,11 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 		}
 	}
 
-	maxLines := max(4, outerH-2)
+	maxLines := max(2, outerH-2)
 	if len(lines) > maxLines {
 		lines = lines[:maxLines]
 	}
-	return m.theme.Panel.Width(innerW).Height(outerH - 2).Render(strings.Join(lines, "\n"))
+	return m.theme.Panel.Width(innerW).Height(maxLines).MaxHeight(outerH).Render(strings.Join(lines, "\n"))
 }
 
 func highlightTerm(line, term string, style lipgloss.Style) string {

@@ -62,4 +62,15 @@ func TestParseQueryAndApplyFilter(t *testing.T) {
 	if len(filtered) != 1 || filtered[0].Raw.ID != "a1" {
 		t.Fatalf("expected only a1, got %+v", filtered)
 	}
+
+	// Verify empty 0-step ghost sessions are hidden by default and shown when ShowEmpty is true
+	withGhost := append(sessions, BuildSessions([]agy.RawSession{
+		{ID: "ghost1", AppDataDir: "antigravity-cli", StepCount: 0},
+	}, meta, cfg)...)
+	if got := ApplyFilter(withGhost, FilterState{}, nil, now); len(got) != 2 {
+		t.Fatalf("expected 2 non-empty sessions by default, got %d", len(got))
+	}
+	if got := ApplyFilter(withGhost, FilterState{ShowEmpty: true}, nil, now); len(got) != 3 {
+		t.Fatalf("expected 3 sessions with ShowEmpty=true, got %d", len(got))
+	}
 }

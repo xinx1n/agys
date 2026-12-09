@@ -187,3 +187,60 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 		t.Fatalf("narrow footer width %d exceeds %d", w, m.width)
 	}
 }
+
+func TestSplitPaneHeightsAligned(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("AGYS_CONFIG_DIR", cfgDir)
+	cfg := config.DefaultConfig()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	now := time.Now()
+	var raw []agy.RawSession
+	for i := 0; i < 15; i++ {
+		raw = append(raw, agy.RawSession{
+			ID:             "id-" + string(rune('a'+i)),
+			Title:          "测试会话项目条目",
+			WorkspacePaths: []string{"/Users/demo/work/proj-" + string(rune('a'+(i%4)))},
+			LastModified:   now.Add(-time.Duration(i) * time.Hour),
+			AppDataDir:     "antigravity-cli",
+			StepCount:      10,
+			DiskSizeBytes:  1024,
+		})
+	}
+	m := Model{
+		cfg:         cfg,
+		cfgPath:     cfgDir + "/config.toml",
+		metaStore:   st,
+		theme:       DefaultTheme(),
+		showPreview: true,
+		collapsed:   make(map[string]bool),
+		excerpts:    make(map[string]string),
+		width:       140,
+		height:      40,
+		filter:      model.FilterState{GroupByProject: true},
+		allSessions: model.BuildSessions(raw, map[string]store.SessionMeta{}, cfg),
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+
+	bodyH := max(6, m.height-5)
+	left := m.renderListPane(70, bodyH)
+	right := m.renderDetailPane(66, bodyH)
+	if lipgloss.Height(left) != lipgloss.Height(right) {
+		t.Fatalf("grouped split pane heights differ: left=%d right=%d", lipgloss.Height(left), lipgloss.Height(right))
+	}
+
+	m.filter.GroupByProject = false
+	(&m).rebuildEntries()
+	leftFlat := m.renderListPane(70, bodyH)
+	rightFlat := m.renderDetailPane(66, bodyH)
+	if lipgloss.Height(leftFlat) != lipgloss.Height(rightFlat) {
+		t.Fatalf("flat split pane heights differ: left=%d right=%d", lipgloss.Height(leftFlat), lipgloss.Height(rightFlat))
+	}
+}

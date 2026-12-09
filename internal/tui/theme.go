@@ -34,6 +34,7 @@ type Theme struct {
 	Panel          lipgloss.Style
 	PanelFocused   lipgloss.Style
 	CardSelected   lipgloss.Style
+	GroupHeaderBg  lipgloss.Style
 	GroupTitle     lipgloss.Style
 	GroupSelected  lipgloss.Style
 	GroupCount     lipgloss.Style
@@ -136,6 +137,9 @@ func DefaultTheme() Theme {
 
 		CardSelected: lipgloss.NewStyle().
 			Background(selectBg),
+
+		GroupHeaderBg: lipgloss.NewStyle().
+			Background(surface),
 
 		GroupTitle: lipgloss.NewStyle().
 			Bold(true).
