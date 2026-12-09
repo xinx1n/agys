@@ -738,7 +738,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.openInputModal(inputAlias)
 		return m, nil
-	case "n":
+	case "n", "N":
 		m.openInputModal(inputNote)
 		return m, nil
 	case "x":
@@ -1533,13 +1533,14 @@ func highlightTerm(line, term string, style lipgloss.Style) string {
 func (m Model) renderFooter() string {
 	hints := []struct{ k, d string }{
 		{"Enter", "恢复"},
-		{"y", "复制路径"},
-		{"c", "复制cd"},
+		{"y", "路径"},
+		{"c", "cd"},
 		{"m", "分组"},
-		{"z", "折叠"},
+		{"z", "全折叠"},
 		{"t", "标签"},
 		{"g", "分区"},
-		{"d", "改目录"},
+		{"n", "备注"},
+		{"d", "目录"},
 		{"/", "搜索"},
 		{"^F", "全文"},
 		{"f", "筛选"},

@@ -891,30 +891,35 @@ func (m Model) renderMaintModal() string {
 // --- Help Modal ---
 
 func (m Model) renderHelpModal() string {
+	w := min(80, max(52, m.width-6))
 	lines := []string{
 		m.theme.SectionHeader.Render("agys 快捷键与搜索语法"),
+		m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))),
 		"",
-		"导航与视图:",
-		"  ↑/↓ 或 j/k      上下选择项目组或会话（Home / G 跳转首尾，支持鼠标）",
-		"  m / z           切换项目目录分组↔时间线  |  全部折叠/展开项目组",
-		"  Space / ← / →   在项目组上折叠或展开（会话上按 ← 跳回所属项目组）",
-		"  1..9 / Tab      切换分区 Tab（全部 / 工作 / 个人 / 临时 / 未分类）",
-		"  /               实时模糊搜索   |   Ctrl+F  切换全文正文检索 (FTS5)",
-		"  f               打开高级筛选抽屉   |   s  切换排序   |   a  切换 CLI / 全部",
-		"  v               窄屏下切换右侧详情预览",
+		m.theme.MutedText.Render("导航与视图"),
+		"  ↑/↓ / j/k          上下选择项目组或会话（支持鼠标点击与滚轮）",
+		"  Home / G / Ctrl+u/d 跳至顶部 / 底部 / 向上或向下半页",
+		"  m / M              切换视图：按项目目录汇集 ↔ 按时间线平铺",
+		"  z / Z              全部折叠 / 全部展开项目组（自动记忆折叠状态）",
+		"  Space / ← / → / h/l 在项目组上折叠或展开（会话上按 ←/h 跳回项目组）",
+		"  1..9 / Tab/S-Tab   切换分区 Tab（全部 / 工作 / 个人 / 临时 / 未分类）",
+		"  /  /  Ctrl+F       实时模糊搜索  |  切换 FTS5 对话正文全文检索",
+		"  Ctrl+L / f / s     清空搜索筛选  |  高级筛选抽屉  |  切换排序",
+		"  a / v / R          切换 CLI+App 范围  |  窄屏切详情  |  刷新列表",
 		"",
-		"高频操作:",
-		"  Enter           进入目录并恢复会话 (agy --resume)",
-		"  y / Y           复制项目路径（Y 选择多路径）",
-		"  c / C           复制 cd '<path>' / 复制 agy --resume 命令",
-		"  o               在 Finder 中打开项目目录",
-		"  t / g / d       管理标签 / 调整分区 / 更改关联目录或迁目录续聊",
-		"  p / r / n / x   置顶 / 设置别名 / 编辑备注 / 压缩或清理会话",
+		m.theme.MutedText.Render("高频操作"),
+		"  Enter              进入目录并恢复会话（在项目组上按 Enter 折叠/展开）",
+		"  y / Y              复制项目路径（Y 选择多路径）",
+		"  c / C              复制 cd '<path>'  |  复制 agy --resume 命令",
+		"  o                  在 Finder 中打开项目目录",
+		"  t / g / d          管理标签  |  调整分区  |  更改关联目录或迁目录续聊",
+		"  p / r / n(N) / x   置顶  |  设置别名  |  编辑备注  |  压缩或清理会话",
+		"  ? / q              打开帮助  |  退出",
 		"",
-		"行内搜索语法:",
+		m.theme.MutedText.Render("行内搜索语法"),
 		"  #标签  sec:work  @路径片段  <24h  >7d  today  ft:正文关键词",
 		"",
 		m.theme.MutedText.Render("按 ? 或 Esc 关闭帮助"),
 	}
-	return m.theme.ModalBox.Width(min(78, max(50, m.width-6))).Render(strings.Join(lines, "\n"))
+	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
 }

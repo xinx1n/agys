@@ -172,7 +172,7 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	if w := lipgloss.Width(footer); w > m.width {
 		t.Fatalf("footer width %d exceeds %d", w, m.width)
 	}
-	for _, want := range []string{"分组", "分区", "改目录"} {
+	for _, want := range []string{"分组", "全折叠", "分区", "备注", "目录"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("expected wide footer to contain %q, got %q", want, footer)
 		}
@@ -346,5 +346,78 @@ func TestPersistCollapseAndViewMode(t *testing.T) {
 	}
 	if val, ok, err := st.GetUIState("group_by_project"); err != nil || !ok || val != "false" {
 		t.Fatalf("expected group_by_project='false' persisted, got val=%q ok=%v err=%v", val, ok, err)
+	}
+}
+
+func TestKeybindingAuditAndConsistency(t *testing.T) {
+	cfgDir := t.TempDir()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	cfg := config.DefaultConfig()
+	now := time.Now()
+	sessions := model.BuildSessions([]agy.RawSession{
+		{
+			ID:             "s1",
+			Title:          "Keybinding Test",
+			WorkspacePaths: []string{"/Users/demo/work/proj-a"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      5,
+		},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	m := Model{
+		cfg:         cfg,
+		metaStore:   st,
+		theme:       DefaultTheme(),
+		width:       140,
+		height:      40,
+		collapsed:   make(map[string]bool),
+		excerpts:    make(map[string]string),
+		filter:      model.FilterState{GroupByProject: true},
+		allSessions: sessions,
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+
+	// 'M' toggles GroupByProject and must NOT open input modal
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("M")})
+	m = updated.(Model)
+	if m.filter.GroupByProject || m.activeModal != modalNone {
+		t.Fatalf("expected 'M' to toggle GroupByProject without opening modal, got group=%v modal=%v", m.filter.GroupByProject, m.activeModal)
+	}
+
+	// 'N' and 'n' open Note input modal
+	for _, key := range []string{"n", "N"} {
+		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		m = updated.(Model)
+		if m.activeModal != modalInput || m.inputModal.Purpose != inputNote {
+			t.Fatalf("expected %q to open Note modal, got modal=%v purpose=%v", key, m.activeModal, m.inputModal.Purpose)
+		}
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		m = updated.(Model)
+	}
+
+	// 'r' opens Alias input modal
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	m = updated.(Model)
+	if m.activeModal != modalInput || m.inputModal.Purpose != inputAlias {
+		t.Fatalf("expected 'r' to open Alias modal, got modal=%v purpose=%v", m.activeModal, m.inputModal.Purpose)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+
+	// Help modal documents m, z, n
+	help := m.renderHelpModal()
+	for _, want := range []string{"m / M", "z / Z", "n(N)"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("expected help modal to contain %q", want)
+		}
 	}
 }
