@@ -1,0 +1,833 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/model"
+	"github.com/xinx1n/agys/internal/store"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+type modalKind int
+
+const (
+	modalNone modalKind = iota
+	modalTag
+	modalSection
+	modalFilter
+	modalDir
+	modalInput
+	modalPaths
+	modalMaint
+	modalHelp
+)
+
+type inputPurpose int
+
+const (
+	inputAlias inputPurpose = iota
+	inputNote
+)
+
+// openTagModal initializes the Tag management modal for the selected session.
+func (m *Model) openTagModal() {
+	s, ok := m.selectedSession()
+	if !ok {
+		return
+	}
+	allTags, _ := m.metaStore.ListAllTags()
+	selected := make(map[string]bool, len(s.Meta.Tags))
+	for _, t := range s.Meta.Tags {
+		selected[t] = true
+	}
+
+	items := make([]tagOption, 0, len(allTags)+len(s.Meta.Tags))
+	seen := make(map[string]bool)
+	for _, tc := range allTags {
+		seen[tc.Tag] = true
+		items = append(items, tagOption{Tag: tc.Tag, Count: tc.Count, Checked: selected[tc.Tag]})
+	}
+	for _, t := range s.Meta.Tags {
+		if !seen[t] {
+			items = append(items, tagOption{Tag: t, Count: 1, Checked: true})
+		}
+	}
+
+	ti := textinput.New()
+	ti.Placeholder = "输入新标签后按 Enter 添加..."
+	ti.CharLimit = 40
+	ti.Width = 36
+	ti.Focus()
+
+	m.activeModal = modalTag
+	m.tagModal = tagModalState{
+		SessionID: s.Raw.ID,
+		Items:     items,
+		Cursor:    0,
+		Input:     ti,
+	}
+}
+
+type tagOption struct {
+	Tag     string
+	Count   int
+	Checked bool
+}
+
+type tagModalState struct {
+	SessionID string
+	Items     []tagOption
+	Cursor    int
+	Input     textinput.Model
+}
+
+func (m Model) updateTagModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "ctrl+p":
+		if m.tagModal.Cursor > 0 {
+			m.tagModal.Cursor--
+		}
+		return m, nil
+	case "down", "ctrl+n":
+		if m.tagModal.Cursor < len(m.tagModal.Items)-1 {
+			m.tagModal.Cursor++
+		}
+		return m, nil
+	case " ":
+		if len(m.tagModal.Items) > 0 && m.tagModal.Input.Value() == "" {
+			idx := m.tagModal.Cursor
+			m.tagModal.Items[idx].Checked = !m.tagModal.Items[idx].Checked
+			m.persistModalTags()
+			return m, nil
+		}
+	case "enter":
+		newTag := strings.TrimSpace(strings.TrimPrefix(m.tagModal.Input.Value(), "#"))
+		if newTag != "" {
+			found := false
+			for i := range m.tagModal.Items {
+				if strings.EqualFold(m.tagModal.Items[i].Tag, newTag) {
+					m.tagModal.Items[i].Checked = true
+					found = true
+					break
+				}
+			}
+			if !found {
+				m.tagModal.Items = append([]tagOption{{Tag: newTag, Count: 1, Checked: true}}, m.tagModal.Items...)
+			}
+			m.tagModal.Input.SetValue("")
+			m.persistModalTags()
+			return m, m.showToast("已添加标签 #"+newTag, false)
+		}
+		m.activeModal = modalNone
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.tagModal.Input, cmd = m.tagModal.Input.Update(msg)
+	return m, cmd
+}
+
+func (m *Model) persistModalTags() {
+	var tags []string
+	for _, item := range m.tagModal.Items {
+		if item.Checked {
+			tags = append(tags, item.Tag)
+		}
+	}
+	if err := m.metaStore.SetTags(m.tagModal.SessionID, tags); err != nil {
+		m.setToastImmediate("保存标签失败: "+err.Error(), true)
+		return
+	}
+	m.reloadMetaAndApply()
+}
+
+func (m Model) renderTagModal() string {
+	var sb strings.Builder
+	sb.WriteString(m.theme.SectionHeader.Render("管理标签 (Space 勾选 · Enter 新建/确认 · Esc 关闭)") + "\n\n")
+	sb.WriteString(m.tagModal.Input.View() + "\n\n")
+	if len(m.tagModal.Items) == 0 {
+		sb.WriteString(m.theme.MutedText.Render("暂无历史标签，直接输入名称按 Enter 创建") + "\n")
+	} else {
+		maxShow := 10
+		start := 0
+		if m.tagModal.Cursor >= maxShow {
+			start = m.tagModal.Cursor - maxShow + 1
+		}
+		end := min(len(m.tagModal.Items), start+maxShow)
+		for i := start; i < end; i++ {
+			item := m.tagModal.Items[i]
+			cursor := "  "
+			if i == m.tagModal.Cursor {
+				cursor = "▶ "
+			}
+			box := "[ ]"
+			if item.Checked {
+				box = "[✓]"
+			}
+			line := fmt.Sprintf("%s%s #%s (%d)", cursor, box, item.Tag, item.Count)
+			if i == m.tagModal.Cursor {
+				sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+			} else {
+				sb.WriteString(line + "\n")
+			}
+		}
+	}
+	return m.theme.ModalBox.Width(min(58, max(40, m.width-8))).Render(sb.String())
+}
+
+// --- Section Modal ---
+
+type sectionAction struct {
+	Label   string
+	SecID   string
+	AddRule bool
+}
+
+type sectionModalState struct {
+	SessionID string
+	Dir       string
+	Options   []sectionAction
+	Cursor    int
+}
+
+func (m *Model) openSectionModal() {
+	s, ok := m.selectedSession()
+	if !ok {
+		return
+	}
+	opts := make([]sectionAction, 0, len(m.cfg.Sections)*2+2)
+	for _, sec := range m.cfg.Sections {
+		opts = append(opts, sectionAction{
+			Label: fmt.Sprintf("仅此会话归入 [%s] (%s)", sec.Name, sec.ID),
+			SecID: sec.ID,
+		})
+	}
+	opts = append(opts, sectionAction{
+		Label: "仅此会话设为 [未分类]",
+		SecID: model.SectionUnassigned,
+	})
+	opts = append(opts, sectionAction{
+		Label: "清除手动覆盖（恢复按目录规则自动匹配）",
+		SecID: "",
+	})
+	if s.EffectiveDir != "" {
+		contracted := config.ContractHome(s.EffectiveDir)
+		for _, sec := range m.cfg.Sections {
+			opts = append(opts, sectionAction{
+				Label:   fmt.Sprintf("将目录 %s/** 加入 [%s] 规则", truncateWidth(contracted, 28), sec.Name),
+				SecID:   sec.ID,
+				AddRule: true,
+			})
+		}
+	}
+
+	m.activeModal = modalSection
+	m.sectionModal = sectionModalState{
+		SessionID: s.Raw.ID,
+		Dir:       s.EffectiveDir,
+		Options:   opts,
+		Cursor:    0,
+	}
+}
+
+func (m Model) updateSectionModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "k":
+		if m.sectionModal.Cursor > 0 {
+			m.sectionModal.Cursor--
+		}
+		return m, nil
+	case "down", "j":
+		if m.sectionModal.Cursor < len(m.sectionModal.Options)-1 {
+			m.sectionModal.Cursor++
+		}
+		return m, nil
+	case "enter":
+		opt := m.sectionModal.Options[m.sectionModal.Cursor]
+		if opt.AddRule && m.sectionModal.Dir != "" {
+			pattern := config.ContractHome(m.sectionModal.Dir) + "/**"
+			added, err := m.cfg.AddPathRule(m.cfgPath, opt.SecID, pattern)
+			if err != nil {
+				m.activeModal = modalNone
+				return m, m.showToast("写入规则失败: "+err.Error(), true)
+			}
+			_ = m.metaStore.SetSectionOverride(m.sectionModal.SessionID, "")
+			m.reloadMetaAndApply()
+			m.activeModal = modalNone
+			if added {
+				return m, m.showToast("已添加目录规则: "+pattern, false)
+			}
+			return m, m.showToast("该目录规则已存在", false)
+		}
+		if err := m.metaStore.SetSectionOverride(m.sectionModal.SessionID, opt.SecID); err != nil {
+			m.activeModal = modalNone
+			return m, m.showToast("更新分区失败: "+err.Error(), true)
+		}
+		m.reloadMetaAndApply()
+		m.activeModal = modalNone
+		return m, m.showToast("已更新分区归属", false)
+	}
+	return m, nil
+}
+
+func (m Model) renderSectionModal() string {
+	var sb strings.Builder
+	sb.WriteString(m.theme.SectionHeader.Render("调整分区 (↑/↓ 选择 · Enter 确认 · Esc 取消)") + "\n\n")
+	for i, opt := range m.sectionModal.Options {
+		prefix := "  "
+		if i == m.sectionModal.Cursor {
+			prefix = "▶ "
+		}
+		line := prefix + opt.Label
+		if i == m.sectionModal.Cursor {
+			sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+		} else {
+			sb.WriteString(line + "\n")
+		}
+	}
+	return m.theme.ModalBox.Width(min(68, max(44, m.width-8))).Render(sb.String())
+}
+
+// --- Filter Drawer Modal ---
+
+type filterModalState struct {
+	Cursor  int
+	AllTags []store.TagCount
+}
+
+func (m *Model) openFilterModal() {
+	tags, _ := m.metaStore.ListAllTags()
+	m.activeModal = modalFilter
+	m.filterModal = filterModalState{
+		Cursor:  0,
+		AllTags: tags,
+	}
+}
+
+func (m *Model) filterOptionCount() int {
+	// 5 fixed toggles + tags + 1 reset
+	return 6 + len(m.filterModal.AllTags)
+}
+
+func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q", "f":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "k":
+		if m.filterModal.Cursor > 0 {
+			m.filterModal.Cursor--
+		}
+		return m, nil
+	case "down", "j":
+		if m.filterModal.Cursor < m.filterOptionCount()-1 {
+			m.filterModal.Cursor++
+		}
+		return m, nil
+	case " ", "enter":
+		idx := m.filterModal.Cursor
+		switch idx {
+		case 0:
+			m.filter.PinnedOnly = !m.filter.PinnedOnly
+		case 1:
+			m.filter.RunningOnly = !m.filter.RunningOnly
+		case 2:
+			m.filter.MissingDirOnly = !m.filter.MissingDirOnly
+		case 3:
+			m.filter.IncludeApp = !m.filter.IncludeApp
+			m.reloadAllSessions()
+		case 4:
+			switch m.filter.TimeWindow {
+			case "":
+				m.filter.TimeWindow = "24h"
+			case "24h":
+				m.filter.TimeWindow = "7d"
+			case "7d":
+				m.filter.TimeWindow = "30d"
+			default:
+				m.filter.TimeWindow = ""
+			}
+		default:
+			tagIdx := idx - 5
+			if tagIdx >= 0 && tagIdx < len(m.filterModal.AllTags) {
+				tag := m.filterModal.AllTags[tagIdx].Tag
+				m.toggleSelectedTag(tag)
+			} else {
+				// Reset all
+				m.filter.PinnedOnly = false
+				m.filter.RunningOnly = false
+				m.filter.MissingDirOnly = false
+				m.filter.TimeWindow = ""
+				m.filter.SelectedTags = nil
+			}
+		}
+		m.applyFilter()
+		return m, nil
+	}
+	return m, nil
+}
+
+func (m *Model) toggleSelectedTag(tag string) {
+	for i, t := range m.filter.SelectedTags {
+		if t == tag {
+			m.filter.SelectedTags = append(m.filter.SelectedTags[:i], m.filter.SelectedTags[i+1:]...)
+			return
+		}
+	}
+	m.filter.SelectedTags = append(m.filter.SelectedTags, tag)
+}
+
+func (m Model) renderFilterModal() string {
+	var sb strings.Builder
+	sb.WriteString(m.theme.SectionHeader.Render("高级筛选 (Space/Enter 切换 · Esc 关闭)") + "\n\n")
+
+	check := func(b bool) string {
+		if b {
+			return "[✓]"
+		}
+		return "[ ]"
+	}
+	twLabel := "全部时间"
+	if m.filter.TimeWindow != "" {
+		twLabel = "最近 " + m.filter.TimeWindow
+	}
+
+	rows := []string{
+		fmt.Sprintf("%s 仅显示置顶 (Pinned)", check(m.filter.PinnedOnly)),
+		fmt.Sprintf("%s 仅显示运行中 (Running)", check(m.filter.RunningOnly)),
+		fmt.Sprintf("%s 仅显示目录已失效 (Missing Dir)", check(m.filter.MissingDirOnly)),
+		fmt.Sprintf("%s 包含 Antigravity App 会话", check(m.filter.IncludeApp)),
+		fmt.Sprintf("[⏱] 时间范围: %s", twLabel),
+	}
+	for _, tc := range m.filterModal.AllTags {
+		active := false
+		for _, sel := range m.filter.SelectedTags {
+			if sel == tc.Tag {
+				active = true
+				break
+			}
+		}
+		rows = append(rows, fmt.Sprintf("%s 标签 #%s (%d)", check(active), tc.Tag, tc.Count))
+	}
+	rows = append(rows, "↺ 重置以上所有筛选条件")
+
+	for i, r := range rows {
+		prefix := "  "
+		if i == m.filterModal.Cursor {
+			prefix = "▶ "
+		}
+		if i == m.filterModal.Cursor {
+			sb.WriteString(m.theme.TitleSelected.Render(prefix+r) + "\n")
+		} else {
+			sb.WriteString(prefix + r + "\n")
+		}
+	}
+	return m.theme.ModalBox.Width(min(56, max(40, m.width-8))).Render(sb.String())
+}
+
+// --- Directory Override & Handoff Modal ---
+
+type dirModalState struct {
+	SessionID   string
+	Title       string
+	OriginalDir string
+	Note        string
+	Input       textinput.Model
+	AllDirs     []string
+	Filtered    []string
+	Cursor      int
+	Mode        int // 0=pick/type dir, 1=choose action
+	ChosenDir   string
+}
+
+func (m *Model) openDirModal() {
+	s, ok := m.selectedSession()
+	if !ok {
+		return
+	}
+	dirSet := make(map[string]bool)
+	var dirs []string
+	for _, sess := range m.allSessions {
+		for _, p := range []string{sess.EffectiveDir, sess.OriginalDir} {
+			if p != "" && !dirSet[p] {
+				dirSet[p] = true
+				dirs = append(dirs, p)
+			}
+		}
+	}
+
+	ti := textinput.New()
+	ti.Placeholder = "输入新目录路径（支持 ~），或从下方选择..."
+	ti.SetValue(config.ContractHome(s.EffectiveDir))
+	ti.CharLimit = 240
+	ti.Width = 52
+	ti.Focus()
+
+	m.activeModal = modalDir
+	m.dirModal = dirModalState{
+		SessionID:   s.Raw.ID,
+		Title:       s.DisplayTitle,
+		OriginalDir: s.OriginalDir,
+		Note:        s.Meta.Note,
+		Input:       ti,
+		AllDirs:     dirs,
+		Filtered:    dirs,
+	}
+}
+
+func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.dirModal.Mode == 1 {
+		switch msg.String() {
+		case "esc":
+			m.dirModal.Mode = 0
+			return m, nil
+		case "1":
+			if err := m.metaStore.SetOverrideDir(m.dirModal.SessionID, m.dirModal.ChosenDir); err != nil {
+				m.activeModal = modalNone
+				return m, m.showToast("设置覆盖目录失败: "+err.Error(), true)
+			}
+			m.reloadMetaAndApply()
+			m.activeModal = modalNone
+			return m, m.showToast("已设置逻辑覆盖目录 (Enter 将附带 --add-dir 恢复)", false)
+		case "2":
+			_ = m.metaStore.SetOverrideDir(m.dirModal.SessionID, "")
+			m.reloadMetaAndApply()
+			m.activeModal = modalNone
+			return m, m.showToast("已清除目录覆盖，恢复原始目录", false)
+		case "3":
+			m.pendingLaunch = &LaunchAction{
+				Kind:    LaunchHandoff,
+				ID:      m.dirModal.SessionID,
+				WorkDir: m.dirModal.ChosenDir,
+				Title:   m.dirModal.Title,
+				OldDir:  m.dirModal.OriginalDir,
+				Note:    m.dirModal.Note,
+			}
+			m.activeModal = modalNone
+			return m, tea.Quit
+		}
+		return m, nil
+	}
+
+	switch msg.String() {
+	case "esc":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "ctrl+p":
+		if m.dirModal.Cursor > 0 {
+			m.dirModal.Cursor--
+			m.dirModal.Input.SetValue(config.ContractHome(m.dirModal.Filtered[m.dirModal.Cursor]))
+		}
+		return m, nil
+	case "down", "ctrl+n":
+		if m.dirModal.Cursor < len(m.dirModal.Filtered)-1 {
+			m.dirModal.Cursor++
+			m.dirModal.Input.SetValue(config.ContractHome(m.dirModal.Filtered[m.dirModal.Cursor]))
+		}
+		return m, nil
+	case "enter":
+		val := strings.TrimSpace(m.dirModal.Input.Value())
+		if val == "" && len(m.dirModal.Filtered) > 0 {
+			val = m.dirModal.Filtered[m.dirModal.Cursor]
+		}
+		m.dirModal.ChosenDir = config.ExpandHome(val)
+		m.dirModal.Mode = 1
+		return m, nil
+	}
+
+	var cmd tea.Cmd
+	m.dirModal.Input, cmd = m.dirModal.Input.Update(msg)
+	q := strings.ToLower(strings.TrimSpace(m.dirModal.Input.Value()))
+	if q == "" {
+		m.dirModal.Filtered = m.dirModal.AllDirs
+	} else {
+		var filtered []string
+		for _, d := range m.dirModal.AllDirs {
+			if strings.Contains(strings.ToLower(d), q) || strings.Contains(strings.ToLower(config.ContractHome(d)), q) {
+				filtered = append(filtered, d)
+			}
+		}
+		m.dirModal.Filtered = filtered
+	}
+	m.dirModal.Cursor = 0
+	return m, cmd
+}
+
+func (m Model) renderDirModal() string {
+	var sb strings.Builder
+	if m.dirModal.Mode == 1 {
+		sb.WriteString(m.theme.SectionHeader.Render("选择目录处理方式") + "\n\n")
+		sb.WriteString("目标目录: " + m.theme.TitleSelected.Render(config.ContractHome(m.dirModal.ChosenDir)) + "\n\n")
+		sb.WriteString("  [1] 设为逻辑覆盖目录（安全不改 agy 库，恢复时自动 --add-dir）\n")
+		sb.WriteString("  [2] 清除覆盖，恢复原始目录\n")
+		sb.WriteString("  [3] 迁目录续聊 Handoff（在新目录启动新会话并注入旧上下文）\n\n")
+		sb.WriteString(m.theme.MutedText.Render("按 1 / 2 / 3 执行 · Esc 返回"))
+		return m.theme.ModalBox.Width(min(74, max(48, m.width-8))).Render(sb.String())
+	}
+
+	sb.WriteString(m.theme.SectionHeader.Render("更改会话关联目录 (输入过滤或 ↑/↓ 选择 · Enter 下一步)") + "\n\n")
+	sb.WriteString(m.dirModal.Input.View() + "\n\n")
+	maxShow := min(8, len(m.dirModal.Filtered))
+	for i := 0; i < maxShow; i++ {
+		prefix := "  "
+		if i == m.dirModal.Cursor {
+			prefix = "▶ "
+		}
+		line := prefix + truncateWidth(config.ContractHome(m.dirModal.Filtered[i]), 60)
+		if i == m.dirModal.Cursor {
+			sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+		} else {
+			sb.WriteString(m.theme.MutedText.Render(line) + "\n")
+		}
+	}
+	return m.theme.ModalBox.Width(min(74, max(48, m.width-8))).Render(sb.String())
+}
+
+// --- Single-line Input Modal (Alias / Note) ---
+
+type inputModalState struct {
+	SessionID string
+	Purpose   inputPurpose
+	Title     string
+	Input     textinput.Model
+}
+
+func (m *Model) openInputModal(purpose inputPurpose) {
+	s, ok := m.selectedSession()
+	if !ok {
+		return
+	}
+	ti := textinput.New()
+	ti.CharLimit = 200
+	ti.Width = 50
+	ti.Focus()
+
+	title := "设置显示别名（留空清除）"
+	if purpose == inputAlias {
+		ti.SetValue(s.Meta.Alias)
+		ti.Placeholder = "输入自定义别名..."
+	} else {
+		title = "编辑会话备注（留空清除）"
+		ti.SetValue(s.Meta.Note)
+		ti.Placeholder = "输入备注信息..."
+	}
+
+	m.activeModal = modalInput
+	m.inputModal = inputModalState{
+		SessionID: s.Raw.ID,
+		Purpose:   purpose,
+		Title:     title,
+		Input:     ti,
+	}
+}
+
+func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.activeModal = modalNone
+		return m, nil
+	case "enter":
+		val := strings.TrimSpace(m.inputModal.Input.Value())
+		var err error
+		if m.inputModal.Purpose == inputAlias {
+			err = m.metaStore.SetAlias(m.inputModal.SessionID, val)
+		} else {
+			err = m.metaStore.SetNote(m.inputModal.SessionID, val)
+		}
+		m.activeModal = modalNone
+		if err != nil {
+			return m, m.showToast("保存失败: "+err.Error(), true)
+		}
+		m.reloadMetaAndApply()
+		return m, m.showToast("已保存", false)
+	}
+	var cmd tea.Cmd
+	m.inputModal.Input, cmd = m.inputModal.Input.Update(msg)
+	return m, cmd
+}
+
+func (m Model) renderInputModal() string {
+	var sb strings.Builder
+	sb.WriteString(m.theme.SectionHeader.Render(m.inputModal.Title) + "\n\n")
+	sb.WriteString(m.inputModal.Input.View() + "\n\n")
+	sb.WriteString(m.theme.MutedText.Render("Enter 保存 · Esc 取消"))
+	return m.theme.ModalBox.Width(min(64, max(42, m.width-8))).Render(sb.String())
+}
+
+// --- Multi-path Copy Modal ---
+
+type pathsModalState struct {
+	Paths  []string
+	Cursor int
+}
+
+func (m *Model) openPathsModal() {
+	s, ok := m.selectedSession()
+	if !ok {
+		return
+	}
+	paths := append([]string{}, s.Raw.WorkspacePaths...)
+	if s.Meta.OverrideDir != "" {
+		paths = append([]string{config.ExpandHome(s.Meta.OverrideDir)}, paths...)
+	}
+	if len(paths) == 0 {
+		m.setToastImmediate("该会话没有关联目录", true)
+		return
+	}
+	m.activeModal = modalPaths
+	m.pathsModal = pathsModalState{Paths: paths}
+}
+
+func (m Model) updatePathsModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "k":
+		if m.pathsModal.Cursor > 0 {
+			m.pathsModal.Cursor--
+		}
+		return m, nil
+	case "down", "j":
+		if m.pathsModal.Cursor < len(m.pathsModal.Paths)-1 {
+			m.pathsModal.Cursor++
+		}
+		return m, nil
+	case "enter":
+		chosen := m.pathsModal.Paths[m.pathsModal.Cursor]
+		m.activeModal = modalNone
+		if err := CopyToClipboard(chosen); err != nil {
+			return m, m.showToast("复制失败: "+err.Error(), true)
+		}
+		return m, m.showToast("✓ 已复制路径: "+config.ContractHome(chosen), false)
+	}
+	return m, nil
+}
+
+func (m Model) renderPathsModal() string {
+	var sb strings.Builder
+	sb.WriteString(m.theme.SectionHeader.Render("选择要复制的路径 (Enter 复制 · Esc 取消)") + "\n\n")
+	for i, p := range m.pathsModal.Paths {
+		prefix := "  "
+		if i == m.pathsModal.Cursor {
+			prefix = "▶ "
+		}
+		line := prefix + config.ContractHome(p)
+		if i == m.pathsModal.Cursor {
+			sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+		} else {
+			sb.WriteString(line + "\n")
+		}
+	}
+	return m.theme.ModalBox.Width(min(74, max(44, m.width-8))).Render(sb.String())
+}
+
+// --- Maintenance Modal ---
+
+type maintModalState struct {
+	SessionID string
+	Title     string
+	Cursor    int
+	Confirm   bool
+}
+
+func (m *Model) openMaintModal() {
+	s, ok := m.selectedSession()
+	if !ok {
+		return
+	}
+	m.activeModal = modalMaint
+	m.maintModal = maintModalState{
+		SessionID: s.Raw.ID,
+		Title:     s.DisplayTitle,
+	}
+}
+
+func (m Model) updateMaintModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "k", "down", "j":
+		if !m.maintModal.Confirm {
+			m.maintModal.Cursor = 1 - m.maintModal.Cursor
+		}
+		return m, nil
+	case "enter":
+		if m.maintModal.Cursor == 1 && !m.maintModal.Confirm {
+			m.maintModal.Confirm = true
+			return m, nil
+		}
+		id := m.maintModal.SessionID
+		cursor := m.maintModal.Cursor
+		m.activeModal = modalNone
+		return m, runMaintCmd(id, cursor == 1)
+	}
+	return m, nil
+}
+
+func (m Model) renderMaintModal() string {
+	var sb strings.Builder
+	sb.WriteString(m.theme.SectionHeader.Render("会话维护 (调用原生 agy conversations)") + "\n\n")
+	sb.WriteString(m.theme.MutedText.Render("目标: "+truncateWidth(m.maintModal.Title, 52)) + "\n\n")
+	if m.maintModal.Confirm {
+		sb.WriteString(lipgloss.NewStyle().Foreground(m.theme.Danger).Bold(true).Render("⚠ 确认永久删除此会话？按 Enter 确认，Esc 取消"))
+		return m.theme.ModalBox.Width(min(64, max(42, m.width-8))).Render(sb.String())
+	}
+	opts := []string{
+		"压缩会话 (agy conversations compact -y <id>，保留备份)",
+		"删除会话 (agy conversations clean -y <id>，不可撤销)",
+	}
+	for i, o := range opts {
+		prefix := "  "
+		if i == m.maintModal.Cursor {
+			prefix = "▶ "
+		}
+		if i == m.maintModal.Cursor {
+			sb.WriteString(m.theme.TitleSelected.Render(prefix+o) + "\n")
+		} else {
+			sb.WriteString(prefix + o + "\n")
+		}
+	}
+	sb.WriteString("\n" + m.theme.MutedText.Render("Enter 执行 · Esc 取消"))
+	return m.theme.ModalBox.Width(min(68, max(44, m.width-8))).Render(sb.String())
+}
+
+// --- Help Modal ---
+
+func (m Model) renderHelpModal() string {
+	lines := []string{
+		m.theme.SectionHeader.Render("agys 快捷键与搜索语法"),
+		"",
+		"导航与视图:",
+		"  ↑/↓ 或 j/k      上下选择会话（Home / G 跳转首尾，支持鼠标点击与滚轮）",
+		"  1..9 / Tab      切换分区 Tab（全部 / 工作 / 个人 / 临时 / 未分类）",
+		"  /               实时模糊搜索   |   Ctrl+F  切换全文正文检索 (FTS5)",
+		"  f               打开高级筛选抽屉   |   s  切换排序   |   a  切换 CLI / 全部",
+		"  v               窄屏下切换右侧详情预览",
+		"",
+		"高频操作:",
+		"  Enter           进入目录并恢复会话 (agy --resume)",
+		"  y / Y           复制项目路径（Y 选择多路径）",
+		"  c / C           复制 cd '<path>' / 复制 agy --resume 命令",
+		"  o               在 Finder 中打开项目目录",
+		"  t / g / d       管理标签 / 调整分区 / 更改关联目录或迁目录续聊",
+		"  p / r / n / x   置顶 / 设置别名 / 编辑备注 / 压缩或清理会话",
+		"",
+		"行内搜索语法:",
+		"  #标签  sec:work  @路径片段  <24h  >7d  today  ft:正文关键词",
+		"",
+		m.theme.MutedText.Render("按 ? 或 Esc 关闭帮助"),
+	}
+	return m.theme.ModalBox.Width(min(78, max(50, m.width-6))).Render(strings.Join(lines, "\n"))
+}

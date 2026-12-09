@@ -1,0 +1,17 @@
+# Compiled binaries
+/agys
+*.test
+*.out
+coverage.out
+
+# macOS
+.DS_Store
+
+# SQLite local files
+*.db
+*.db-shm
+*.db-wal
+
+# Editors / IDEs
+.idea/
+.vscode/
