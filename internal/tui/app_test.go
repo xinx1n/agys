@@ -463,11 +463,17 @@ func TestKeybindingAuditAndConsistency(t *testing.T) {
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
 
-	// Help modal documents m, z, n
-	help := m.renderHelpModal()
-	for _, want := range []string{"m / M", "z / Z", "n(N)"} {
-		if !strings.Contains(help, want) {
-			t.Fatalf("expected help modal to contain %q", want)
+	// Help modal documents m, z, r / n, p / x and fits within terminal widths
+	for _, width := range []int{120, 76} {
+		m.width = width
+		help := m.renderHelpModal()
+		for _, want := range []string{"m / M", "z / Z", "r / n", "p / x"} {
+			if !strings.Contains(help, want) {
+				t.Fatalf("width=%d: expected help modal to contain %q", width, want)
+			}
+		}
+		if gotW := lipgloss.Width(help); gotW > width {
+			t.Fatalf("width=%d: help modal width %d exceeds terminal width", width, gotW)
 		}
 	}
 }

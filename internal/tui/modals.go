@@ -1456,35 +1456,117 @@ func (m Model) renderMaintModal() string {
 // --- Help Modal ---
 
 func (m Model) renderHelpModal() string {
-	w := min(80, max(52, m.width-6))
+	type helpItem struct {
+		key  string
+		desc string
+	}
+	renderRow := func(it helpItem, keyColW int) string {
+		paddedKey := padRightWidth(it.key, keyColW)
+		return "  " + m.theme.KeyCap.Render(paddedKey) + "  " + it.desc
+	}
+
+	navItems := []helpItem{
+		{"↑/↓ / j/k", "选择项目组或会话（支持滚轮）"},
+		{"Home/G / ^u/^d", "跳至顶部 / 底部 / 半页"},
+		{"m / M", "切换项目分组 ↔ 时间线视图"},
+		{"z / Z", "全部折叠 / 展开（自动记忆）"},
+		{"Space / ←/→ / h/l", "折叠或展开（← 回项目组）"},
+		{"1..9 / Tab/S-Tab", "切换分区 Tab"},
+		{"/ / Ctrl+F", "实时搜索 / 切换 FTS5 全文"},
+		{"Ctrl+L / f / s", "清空筛选 / 高级筛选 / 排序"},
+		{"a / v / R", "切换范围 / 切换详情 / 刷新"},
+	}
+
+	actionItems := []helpItem{
+		{"Enter", "恢复会话（项目组上折叠）"},
+		{"y / Y", "复制路径（Y 选择多路径）"},
+		{"c / C", "复制 cd / agy --resume 命令"},
+		{"o", "在 Finder 中打开目录"},
+		{"t / g", "管理标签 / 调整与新建分区"},
+		{"d", "迁移目录（支持 Tab 补全）"},
+		{"r / n", "重命名或别名 / 编辑备注"},
+		{"p / x", "置顶 / 维护（压缩或删除）"},
+		{"? / q", "打开或关闭帮助 / 退出"},
+	}
+
+	syntaxItems := []helpItem{
+		{"#标签  sec:work", "按标签或分区精确筛选"},
+		{"@路径  <24h  >7d  today", "按路径或时间范围筛选"},
+		{"ft:关键词", "FTS5 会话正文全文检索"},
+	}
+
+	maxW := max(52, m.width-6)
+	twoCol := m.width >= 90
+
+	if twoCol {
+		w := min(104, maxW)
+		innerW := w - 6
+		colGap := 3
+		colW := (innerW - colGap) / 2
+		const keyColW = 18
+
+		leftLines := []string{m.theme.SectionHeader.Render("导航与视图")}
+		for _, it := range navItems {
+			leftLines = append(leftLines, truncateWidth(renderRow(it, keyColW), colW))
+		}
+
+		rightLines := []string{m.theme.SectionHeader.Render("高频操作")}
+		for _, it := range actionItems {
+			rightLines = append(rightLines, truncateWidth(renderRow(it, keyColW), colW))
+		}
+
+		for len(leftLines) < len(rightLines) {
+			leftLines = append(leftLines, "")
+		}
+		for len(rightLines) < len(leftLines) {
+			rightLines = append(rightLines, "")
+		}
+
+		sep := strings.Repeat(" ", colGap)
+		bodyLines := make([]string, 0, len(leftLines))
+		for i := range leftLines {
+			bodyLines = append(bodyLines, padRightWidth(leftLines[i], colW)+sep+rightLines[i])
+		}
+
+		syntaxLines := []string{m.theme.SectionHeader.Render("行内搜索语法")}
+		for _, it := range syntaxItems {
+			syntaxLines = append(syntaxLines, truncateWidth(renderRow(it, 24), innerW))
+		}
+
+		lines := []string{
+			m.theme.SectionHeader.Render("agys 快捷键与搜索语法"),
+			m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))),
+			"",
+		}
+		lines = append(lines, bodyLines...)
+		lines = append(lines, "")
+		lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))))
+		lines = append(lines, syntaxLines...)
+		lines = append(lines, "")
+		lines = append(lines, m.theme.MutedText.Render("按 ? 或 Esc 关闭帮助"))
+		return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
+	}
+
+	w := min(76, maxW)
+	innerW := w - 6
+	const keyColW = 18
 	lines := []string{
 		m.theme.SectionHeader.Render("agys 快捷键与搜索语法"),
-		m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))),
+		m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))),
 		"",
-		m.theme.MutedText.Render("导航与视图"),
-		"  ↑/↓ / j/k          上下选择项目组或会话（支持鼠标点击与滚轮）",
-		"  Home / G / Ctrl+u/d 跳至顶部 / 底部 / 向上或向下半页",
-		"  m / M              切换视图：按项目目录汇集 ↔ 按时间线平铺",
-		"  z / Z              全部折叠 / 全部展开项目组（自动记忆折叠状态）",
-		"  Space / ← / → / h/l 在项目组上折叠或展开（会话上按 ←/h 跳回项目组）",
-		"  1..9 / Tab/S-Tab   切换分区 Tab（全部 / 工作 / 个人 / 临时 / 未分类）",
-		"  /  /  Ctrl+F       实时模糊搜索（#/@/sec: 支持 Tab 补全）| 切换 FTS5 全文",
-		"  Ctrl+L / f / s     清空搜索筛选  |  高级筛选抽屉  |  切换排序",
-		"  a / v / R          切换 CLI+App 范围  |  切换右侧详情  |  刷新列表",
-		"",
-		m.theme.MutedText.Render("高频操作"),
-		"  Enter              进入目录并恢复会话（在项目组上按 Enter 折叠/展开）",
-		"  y / Y              复制项目路径（Y 选择多路径）",
-		"  c / C              复制 cd '<path>'  |  复制 agy --resume 命令",
-		"  o                  在 Finder 中打开项目目录",
-		"  t / g / d          管理标签  |  调整/新建/删除分区  |  迁目录（支持 Tab 补全）",
-		"  p / r / n(N) / x   置顶  |  重命名/别名  |  备注  |  维护（压缩或删除会话）",
-		"  ? / q              打开帮助  |  退出",
-		"",
-		m.theme.MutedText.Render("行内搜索语法"),
-		"  #标签  sec:work  @路径片段  <24h  >7d  today  ft:正文关键词",
-		"",
-		m.theme.MutedText.Render("按 ? 或 Esc 关闭帮助"),
+		m.theme.SectionHeader.Render("导航与视图"),
 	}
+	for _, it := range navItems {
+		lines = append(lines, truncateWidth(renderRow(it, keyColW), innerW))
+	}
+	lines = append(lines, "", m.theme.SectionHeader.Render("高频操作"))
+	for _, it := range actionItems {
+		lines = append(lines, truncateWidth(renderRow(it, keyColW), innerW))
+	}
+	lines = append(lines, "", m.theme.SectionHeader.Render("行内搜索语法"))
+	for _, it := range syntaxItems {
+		lines = append(lines, truncateWidth(renderRow(it, 20), innerW))
+	}
+	lines = append(lines, "", m.theme.MutedText.Render("按 ? 或 Esc 关闭帮助"))
 	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
 }
