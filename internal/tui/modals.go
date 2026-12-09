@@ -150,8 +150,10 @@ func (m *Model) persistModalTags() {
 }
 
 func (m Model) renderTagModal() string {
+	w := min(58, max(40, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("管理标签 (Space 勾选 · Enter 新建/确认 · Esc 关闭)") + "\n\n")
+	sb.WriteString(m.theme.SectionHeader.Render("管理标签") + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
 	sb.WriteString(renderBarInput(m.tagModal.Input, true, m.theme) + "\n\n")
 	if len(m.tagModal.Items) == 0 {
 		sb.WriteString(m.theme.MutedText.Render("暂无历史标签，直接输入名称按 Enter 创建") + "\n")
@@ -164,23 +166,25 @@ func (m Model) renderTagModal() string {
 		end := min(len(m.tagModal.Items), start+maxShow)
 		for i := start; i < end; i++ {
 			item := m.tagModal.Items[i]
-			cursor := "  "
-			if i == m.tagModal.Cursor {
-				cursor = "▶ "
+			focused := i == m.tagModal.Cursor
+			rail := "  "
+			if focused {
+				rail = m.theme.AccentRail.Render("┃") + " "
 			}
-			box := "[ ]"
+			dot := m.theme.MutedText.Render("○")
 			if item.Checked {
-				box = "[✓]"
+				dot = lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
 			}
-			line := fmt.Sprintf("%s%s #%s (%d)", cursor, box, item.Tag, item.Count)
-			if i == m.tagModal.Cursor {
-				sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+			label := fmt.Sprintf("#%s (%d)", item.Tag, item.Count)
+			if focused {
+				sb.WriteString(rail + dot + " " + m.theme.TitleSelected.Render(label) + "\n")
 			} else {
-				sb.WriteString(line + "\n")
+				sb.WriteString(rail + dot + " " + m.theme.Title.Render(label) + "\n")
 			}
 		}
 	}
-	return m.theme.ModalBox.Width(min(58, max(40, m.width-8))).Render(sb.String())
+	sb.WriteString("\n" + m.theme.MutedText.Render("Space 勾选 · Enter 新建/确认 · Esc 关闭"))
+	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
 // --- Section Modal ---
@@ -283,21 +287,22 @@ func (m Model) updateSectionModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) renderSectionModal() string {
+	w := min(68, max(44, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("调整分区 (↑/↓ 选择 · Enter 确认 · Esc 取消)") + "\n\n")
+	sb.WriteString(m.theme.SectionHeader.Render("调整分区") + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
 	for i, opt := range m.sectionModal.Options {
-		prefix := "  "
-		if i == m.sectionModal.Cursor {
-			prefix = "▶ "
-		}
-		line := prefix + opt.Label
-		if i == m.sectionModal.Cursor {
-			sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+		focused := i == m.sectionModal.Cursor
+		rail := "  "
+		if focused {
+			rail = m.theme.AccentRail.Render("┃") + " "
+			sb.WriteString(rail + m.theme.TitleSelected.Render(opt.Label) + "\n")
 		} else {
-			sb.WriteString(line + "\n")
+			sb.WriteString(rail + m.theme.Title.Render(opt.Label) + "\n")
 		}
 	}
-	return m.theme.ModalBox.Width(min(68, max(44, m.width-8))).Render(sb.String())
+	sb.WriteString("\n" + m.theme.MutedText.Render("↑/↓ 选择 · Enter 确认 · Esc 取消"))
+	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
 // --- Filter Drawer Modal ---
@@ -317,8 +322,8 @@ func (m *Model) openFilterModal() {
 }
 
 func (m *Model) filterOptionCount() int {
-	// 5 fixed toggles + tags + 1 reset
-	return 6 + len(m.filterModal.AllTags)
+	// 6 fixed rows (pinned, running, missingDir, includeApp, showEmpty, timeWindow) + tags + 1 reset
+	return 7 + len(m.filterModal.AllTags)
 }
 
 func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -336,6 +341,31 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filterModal.Cursor++
 		}
 		return m, nil
+	case "left", "h":
+		if m.filterModal.Cursor == 5 {
+			switch m.filter.TimeWindow {
+			case "":
+				m.filter.TimeWindow = "30d"
+			case "24h":
+				m.filter.TimeWindow = ""
+			case "7d":
+				m.filter.TimeWindow = "24h"
+			case "30d":
+				m.filter.TimeWindow = "7d"
+			}
+			m.applyFilter()
+		}
+		return m, nil
+	case "right", "l":
+		if m.filterModal.Cursor == 5 {
+			m.cycleTimeWindow()
+			m.applyFilter()
+		}
+		return m, nil
+	case "r":
+		m.resetFilters()
+		m.applyFilter()
+		return m, nil
 	case " ", "enter":
 		idx := m.filterModal.Cursor
 		switch idx {
@@ -347,36 +377,48 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filter.MissingDirOnly = !m.filter.MissingDirOnly
 		case 3:
 			m.filter.IncludeApp = !m.filter.IncludeApp
-			m.reloadAllSessions()
+			_ = m.reloadAllSessions()
 		case 4:
-			switch m.filter.TimeWindow {
-			case "":
-				m.filter.TimeWindow = "24h"
-			case "24h":
-				m.filter.TimeWindow = "7d"
-			case "7d":
-				m.filter.TimeWindow = "30d"
-			default:
-				m.filter.TimeWindow = ""
-			}
+			m.filter.ShowEmpty = !m.filter.ShowEmpty
+			_ = m.reloadAllSessions()
+		case 5:
+			m.cycleTimeWindow()
 		default:
-			tagIdx := idx - 5
+			tagIdx := idx - 6
 			if tagIdx >= 0 && tagIdx < len(m.filterModal.AllTags) {
 				tag := m.filterModal.AllTags[tagIdx].Tag
 				m.toggleSelectedTag(tag)
 			} else {
-				// Reset all
-				m.filter.PinnedOnly = false
-				m.filter.RunningOnly = false
-				m.filter.MissingDirOnly = false
-				m.filter.TimeWindow = ""
-				m.filter.SelectedTags = nil
+				m.resetFilters()
 			}
 		}
 		m.applyFilter()
 		return m, nil
 	}
 	return m, nil
+}
+
+func (m *Model) cycleTimeWindow() {
+	switch m.filter.TimeWindow {
+	case "":
+		m.filter.TimeWindow = "24h"
+	case "24h":
+		m.filter.TimeWindow = "7d"
+	case "7d":
+		m.filter.TimeWindow = "30d"
+	default:
+		m.filter.TimeWindow = ""
+	}
+}
+
+func (m *Model) resetFilters() {
+	m.filter.PinnedOnly = false
+	m.filter.RunningOnly = false
+	m.filter.MissingDirOnly = false
+	m.filter.ShowEmpty = false
+	m.filter.TimeWindow = ""
+	m.filter.SelectedTags = nil
+	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp, m.filter.ShowEmpty)
 }
 
 func (m *Model) toggleSelectedTag(tag string) {
@@ -390,51 +432,82 @@ func (m *Model) toggleSelectedTag(tag string) {
 }
 
 func (m Model) renderFilterModal() string {
+	w := min(58, max(42, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("高级筛选 (Space/Enter 切换 · Esc 关闭)") + "\n\n")
+	sb.WriteString(m.theme.SectionHeader.Render("高级筛选") + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
 
-	check := func(b bool) string {
-		if b {
-			return "[✓]"
+	renderToggle := func(idx int, label string, active bool) string {
+		focused := idx == m.filterModal.Cursor
+		rail := "  "
+		if focused {
+			rail = m.theme.AccentRail.Render("┃") + " "
 		}
-		return "[ ]"
-	}
-	twLabel := "全部时间"
-	if m.filter.TimeWindow != "" {
-		twLabel = "最近 " + m.filter.TimeWindow
+		dot := m.theme.MutedText.Render("○")
+		if active {
+			dot = lipgloss.NewStyle().Foreground(m.theme.Accent).Render("●")
+		}
+		if focused {
+			return rail + dot + " " + m.theme.TitleSelected.Render(label)
+		}
+		return rail + dot + " " + m.theme.Title.Render(label)
 	}
 
-	rows := []string{
-		fmt.Sprintf("%s 仅显示置顶 (Pinned)", check(m.filter.PinnedOnly)),
-		fmt.Sprintf("%s 仅显示运行中 (Running)", check(m.filter.RunningOnly)),
-		fmt.Sprintf("%s 仅显示目录已失效 (Missing Dir)", check(m.filter.MissingDirOnly)),
-		fmt.Sprintf("%s 包含 Antigravity App 会话", check(m.filter.IncludeApp)),
-		fmt.Sprintf("[⏱] 时间范围: %s", twLabel),
-	}
-	for _, tc := range m.filterModal.AllTags {
-		active := false
-		for _, sel := range m.filter.SelectedTags {
-			if sel == tc.Tag {
-				active = true
-				break
-			}
-		}
-		rows = append(rows, fmt.Sprintf("%s 标签 #%s (%d)", check(active), tc.Tag, tc.Count))
-	}
-	rows = append(rows, "↺ 重置以上所有筛选条件")
+	sb.WriteString(m.theme.MutedText.Render("状态与范围") + "\n")
+	sb.WriteString(renderToggle(0, "仅显示置顶 (Pinned)", m.filter.PinnedOnly) + "\n")
+	sb.WriteString(renderToggle(1, "仅显示运行中 (Running)", m.filter.RunningOnly) + "\n")
+	sb.WriteString(renderToggle(2, "仅显示目录已失效", m.filter.MissingDirOnly) + "\n")
+	sb.WriteString(renderToggle(3, "包含 Antigravity App 会话", m.filter.IncludeApp) + "\n")
+	sb.WriteString(renderToggle(4, "显示空白会话 (0 步)", m.filter.ShowEmpty) + "\n\n")
 
-	for i, r := range rows {
-		prefix := "  "
-		if i == m.filterModal.Cursor {
-			prefix = "▶ "
-		}
-		if i == m.filterModal.Cursor {
-			sb.WriteString(m.theme.TitleSelected.Render(prefix+r) + "\n")
+	// Time window inline segmented pills
+	sb.WriteString(m.theme.MutedText.Render("时间范围") + "\n")
+	timeFocused := m.filterModal.Cursor == 5
+	timeRail := "  "
+	if timeFocused {
+		timeRail = m.theme.AccentRail.Render("┃") + " "
+	}
+	windows := []struct{ val, label string }{
+		{"", "全部"},
+		{"24h", "24h"},
+		{"7d", "7d"},
+		{"30d", "30d"},
+	}
+	var pills []string
+	for _, win := range windows {
+		if m.filter.TimeWindow == win.val {
+			pills = append(pills, m.theme.HeaderPillOn.Render(win.label))
 		} else {
-			sb.WriteString(prefix + r + "\n")
+			pills = append(pills, m.theme.HeaderPill.Render(win.label))
 		}
 	}
-	return m.theme.ModalBox.Width(min(56, max(40, m.width-8))).Render(sb.String())
+	sb.WriteString(timeRail + strings.Join(pills, " ") + "\n")
+
+	if len(m.filterModal.AllTags) > 0 {
+		sb.WriteString("\n" + m.theme.MutedText.Render("标签筛选") + "\n")
+		for ti, tc := range m.filterModal.AllTags {
+			active := false
+			for _, sel := range m.filter.SelectedTags {
+				if sel == tc.Tag {
+					active = true
+					break
+				}
+			}
+			sb.WriteString(renderToggle(6+ti, fmt.Sprintf("#%s (%d)", tc.Tag, tc.Count), active) + "\n")
+		}
+	}
+
+	resetIdx := 6 + len(m.filterModal.AllTags)
+	resetRail := "  "
+	if m.filterModal.Cursor == resetIdx {
+		resetRail = m.theme.AccentRail.Render("┃") + " "
+		sb.WriteString("\n" + resetRail + m.theme.TitleSelected.Render("重置以上所有筛选条件") + "\n")
+	} else {
+		sb.WriteString("\n" + resetRail + m.theme.MutedText.Render("重置以上所有筛选条件") + "\n")
+	}
+
+	sb.WriteString("\n" + m.theme.MutedText.Render("Space/Enter 切换 · ←/→ 时间 · r 重置全部 · Esc 关闭"))
+	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
 // --- Directory Override & Handoff Modal ---
@@ -578,22 +651,26 @@ func (m Model) renderDirModal() string {
 		return m.theme.ModalBox.Width(min(74, max(48, m.width-8))).Render(sb.String())
 	}
 
-	sb.WriteString(m.theme.SectionHeader.Render("更改会话关联目录 (输入过滤或 ↑/↓ 选择 · Enter 下一步)") + "\n\n")
+	w := min(74, max(48, m.width-8))
+	sb.WriteString(m.theme.SectionHeader.Render("更改会话关联目录") + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
 	sb.WriteString(renderBarInput(m.dirModal.Input, true, m.theme) + "\n\n")
 	maxShow := min(8, len(m.dirModal.Filtered))
 	for i := 0; i < maxShow; i++ {
-		prefix := "  "
-		if i == m.dirModal.Cursor {
-			prefix = "▶ "
+		focused := i == m.dirModal.Cursor
+		rail := "  "
+		if focused {
+			rail = m.theme.AccentRail.Render("┃") + " "
 		}
-		line := prefix + truncateWidth(config.ContractHome(m.dirModal.Filtered[i]), 60)
-		if i == m.dirModal.Cursor {
-			sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+		dirTxt := truncateWidth(config.ContractHome(m.dirModal.Filtered[i]), 60)
+		if focused {
+			sb.WriteString(rail + m.theme.TitleSelected.Render(dirTxt) + "\n")
 		} else {
-			sb.WriteString(m.theme.MutedText.Render(line) + "\n")
+			sb.WriteString(rail + m.theme.MutedText.Render(dirTxt) + "\n")
 		}
 	}
-	return m.theme.ModalBox.Width(min(74, max(48, m.width-8))).Render(sb.String())
+	sb.WriteString("\n" + m.theme.MutedText.Render("输入过滤或 ↑/↓ 选择 · Enter 下一步 · Esc 取消"))
+	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
 // --- Single-line Input Modal (Alias / Note) ---
@@ -720,21 +797,22 @@ func (m Model) updatePathsModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) renderPathsModal() string {
+	w := min(74, max(44, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("选择要复制的路径 (Enter 复制 · Esc 取消)") + "\n\n")
+	sb.WriteString(m.theme.SectionHeader.Render("选择要复制的路径") + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
 	for i, p := range m.pathsModal.Paths {
-		prefix := "  "
-		if i == m.pathsModal.Cursor {
-			prefix = "▶ "
-		}
-		line := prefix + config.ContractHome(p)
-		if i == m.pathsModal.Cursor {
-			sb.WriteString(m.theme.TitleSelected.Render(line) + "\n")
+		focused := i == m.pathsModal.Cursor
+		rail := "  "
+		if focused {
+			rail = m.theme.AccentRail.Render("┃") + " "
+			sb.WriteString(rail + m.theme.TitleSelected.Render(config.ContractHome(p)) + "\n")
 		} else {
-			sb.WriteString(line + "\n")
+			sb.WriteString(rail + m.theme.Title.Render(config.ContractHome(p)) + "\n")
 		}
 	}
-	return m.theme.ModalBox.Width(min(74, max(44, m.width-8))).Render(sb.String())
+	sb.WriteString("\n" + m.theme.MutedText.Render("Enter 复制 · Esc 取消"))
+	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
 // --- Maintenance Modal ---
@@ -783,30 +861,31 @@ func (m Model) updateMaintModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) renderMaintModal() string {
+	w := min(68, max(44, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("会话维护 (调用原生 agy conversations)") + "\n\n")
+	sb.WriteString(m.theme.SectionHeader.Render("会话维护 (agy conversations)") + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
 	sb.WriteString(m.theme.MutedText.Render("目标: "+truncateWidth(m.maintModal.Title, 52)) + "\n\n")
 	if m.maintModal.Confirm {
 		sb.WriteString(lipgloss.NewStyle().Foreground(m.theme.Danger).Bold(true).Render("⚠ 确认永久删除此会话？按 Enter 确认，Esc 取消"))
-		return m.theme.ModalBox.Width(min(64, max(42, m.width-8))).Render(sb.String())
+		return m.theme.ModalBox.Width(w).Render(sb.String())
 	}
 	opts := []string{
 		"压缩会话 (agy conversations compact -y <id>，保留备份)",
 		"删除会话 (agy conversations clean -y <id>，不可撤销)",
 	}
 	for i, o := range opts {
-		prefix := "  "
-		if i == m.maintModal.Cursor {
-			prefix = "▶ "
-		}
-		if i == m.maintModal.Cursor {
-			sb.WriteString(m.theme.TitleSelected.Render(prefix+o) + "\n")
+		focused := i == m.maintModal.Cursor
+		rail := "  "
+		if focused {
+			rail = m.theme.AccentRail.Render("┃") + " "
+			sb.WriteString(rail + m.theme.TitleSelected.Render(o) + "\n")
 		} else {
-			sb.WriteString(prefix + o + "\n")
+			sb.WriteString(rail + m.theme.Title.Render(o) + "\n")
 		}
 	}
 	sb.WriteString("\n" + m.theme.MutedText.Render("Enter 执行 · Esc 取消"))
-	return m.theme.ModalBox.Width(min(68, max(44, m.width-8))).Render(sb.String())
+	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
 // --- Help Modal ---

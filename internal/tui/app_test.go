@@ -244,3 +244,32 @@ func TestSplitPaneHeightsAligned(t *testing.T) {
 		t.Fatalf("flat split pane heights differ: left=%d right=%d", lipgloss.Height(leftFlat), lipgloss.Height(rightFlat))
 	}
 }
+
+func TestFilterModalCleanDesign(t *testing.T) {
+	cfgDir := t.TempDir()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	m := Model{
+		cfg:       config.DefaultConfig(),
+		metaStore: st,
+		theme:     DefaultTheme(),
+		width:     120,
+		height:    36,
+		collapsed: make(map[string]bool),
+		excerpts:  make(map[string]string),
+	}
+	(&m).openFilterModal()
+	view := m.renderFilterModal()
+	for _, bad := range []string{"⏱", "↺", "[ ]", "[✓]"} {
+		if strings.Contains(view, bad) {
+			t.Fatalf("expected filter modal to omit %q, got:\n%s", bad, view)
+		}
+	}
+	if !strings.Contains(view, "时间范围") || !strings.Contains(view, "显示空白会话") {
+		t.Fatalf("expected redesigned filter modal sections, got:\n%s", view)
+	}
+}
