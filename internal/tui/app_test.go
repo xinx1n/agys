@@ -297,3 +297,54 @@ func TestToastInSearchBarKeepsFooterVisible(t *testing.T) {
 		t.Fatalf("expected footer shortcuts to remain visible during toast, got: %q", footer)
 	}
 }
+
+func TestPersistCollapseAndViewMode(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("AGYS_CONFIG_DIR", cfgDir)
+	cfg := config.DefaultConfig()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	now := time.Now()
+	sessions := model.BuildSessions([]agy.RawSession{
+		{
+			ID:             "s1",
+			Title:          "Session 1",
+			WorkspacePaths: []string{"/Users/demo/work/proj-a"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      10,
+		},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	m := Model{
+		cfg:         cfg,
+		metaStore:   st,
+		theme:       DefaultTheme(),
+		collapsed:   make(map[string]bool),
+		excerpts:    make(map[string]string),
+		filter:      model.FilterState{GroupByProject: true},
+		allSessions: sessions,
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+
+	// Collapse all via 'z' and toggle view mode via 'm'
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("z")})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	m = updated.(Model)
+
+	loadedCollapsed, err := st.LoadCollapsedGroups()
+	if err != nil || !loadedCollapsed["/Users/demo/work/proj-a"] {
+		t.Fatalf("expected collapsed group to be persisted, got %+v err=%v", loadedCollapsed, err)
+	}
+	if val, ok, err := st.GetUIState("group_by_project"); err != nil || !ok || val != "false" {
+		t.Fatalf("expected group_by_project='false' persisted, got val=%q ok=%v err=%v", val, ok, err)
+	}
+}

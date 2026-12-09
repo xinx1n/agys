@@ -47,4 +47,23 @@ func TestMetaStoreCRUD(t *testing.T) {
 	if err != nil || len(tags) != 2 {
 		t.Fatalf("ListAllTags failed: %v err=%v", tags, err)
 	}
+
+	if err := st.SetUIState("group_by_project", "false"); err != nil {
+		t.Fatalf("SetUIState failed: %v", err)
+	}
+	if val, ok, err := st.GetUIState("group_by_project"); err != nil || !ok || val != "false" {
+		t.Fatalf("GetUIState failed: val=%q ok=%v err=%v", val, ok, err)
+	}
+
+	collapsed := map[string]bool{"/Users/demo/work/a": true, "": true, "/Users/demo/work/b": false}
+	if err := st.SaveCollapsedGroups(collapsed); err != nil {
+		t.Fatalf("SaveCollapsedGroups failed: %v", err)
+	}
+	loaded, err := st.LoadCollapsedGroups()
+	if err != nil {
+		t.Fatalf("LoadCollapsedGroups failed: %v", err)
+	}
+	if !loaded["/Users/demo/work/a"] || !loaded[""] || loaded["/Users/demo/work/b"] {
+		t.Fatalf("unexpected loaded collapsed groups: %+v", loaded)
+	}
 }

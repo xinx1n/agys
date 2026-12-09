@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -88,6 +89,10 @@ func (s *Store) migrate() error {
 		PRIMARY KEY (conversation_id, tag)
 	);
 	CREATE INDEX IF NOT EXISTS idx_session_tags_tag ON session_tags(tag);
+	CREATE TABLE IF NOT EXISTS ui_state (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL DEFAULT ''
+	);
 	`
 	if _, err := s.db.Exec(ddl); err != nil {
 		return err
@@ -325,4 +330,65 @@ func normalizeTag(t string) string {
 	t = strings.TrimSpace(t)
 	t = strings.TrimPrefix(t, "#")
 	return strings.TrimSpace(t)
+}
+
+// GetUIState reads a persisted UI state value by key.
+func (s *Store) GetUIState(key string) (string, bool, error) {
+	if s == nil || s.db == nil {
+		return "", false, nil
+	}
+	var val string
+	err := s.db.QueryRow(`SELECT value FROM ui_state WHERE key = ?`, key).Scan(&val)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return val, true, nil
+}
+
+// SetUIState persists a UI state key-value pair.
+func (s *Store) SetUIState(key, value string) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO ui_state (key, value)
+		VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// LoadCollapsedGroups returns the set of collapsed project group keys.
+func (s *Store) LoadCollapsedGroups() (map[string]bool, error) {
+	out := make(map[string]bool)
+	raw, ok, err := s.GetUIState("collapsed_groups")
+	if err != nil || !ok || strings.TrimSpace(raw) == "" {
+		return out, err
+	}
+	var keys []string
+	if err := json.Unmarshal([]byte(raw), &keys); err != nil {
+		return out, nil
+	}
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out, nil
+}
+
+// SaveCollapsedGroups persists the set of collapsed project group keys.
+func (s *Store) SaveCollapsedGroups(collapsed map[string]bool) error {
+	keys := make([]string, 0, len(collapsed))
+	for k, v := range collapsed {
+		if v {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	data, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	return s.SetUIState("collapsed_groups", string(data))
 }

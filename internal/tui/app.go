@@ -130,6 +130,14 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 	ti.CharLimit = 200
 	ti.Width = 50
 
+	collapsed, err := metaStore.LoadCollapsedGroups()
+	if err != nil || collapsed == nil {
+		collapsed = make(map[string]bool)
+	}
+	if val, ok, err := metaStore.GetUIState("group_by_project"); err == nil && ok {
+		initialFilter.GroupByProject = (val == "true")
+	}
+
 	m := Model{
 		cfg:         cfg,
 		cfgPath:     cfgPath,
@@ -138,7 +146,7 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 		filter:      initialFilter,
 		searchInput: ti,
 		showPreview: true,
-		collapsed:   make(map[string]bool),
+		collapsed:   collapsed,
 		excerpts:    make(map[string]string),
 	}
 	(&m).buildTabs()
@@ -525,6 +533,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			key := m.groups[e.GroupIdx].Key
 			if !m.collapsed[key] {
 				m.collapsed[key] = true
+				m.persistCollapseState()
 				m.rebuildEntries()
 			}
 		}
@@ -540,20 +549,31 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			} else {
 				m.collapsed[g.Key] = false
 			}
+			m.persistCollapseState()
 			m.rebuildEntries()
 		}
 		return m, nil
 
-	case "m":
+	case "m", "M":
 		m.filter.GroupByProject = !m.filter.GroupByProject
+		if m.metaStore != nil {
+			val := "false"
+			if m.filter.GroupByProject {
+				val = "true"
+			}
+			_ = m.metaStore.SetUIState("group_by_project", val)
+		}
 		m.rebuildEntries()
 		if m.filter.GroupByProject {
 			return m, m.showToast("视图: 按项目目录汇集", false)
 		}
 		return m, m.showToast("视图: 按时间线平铺", false)
 
-	case "z":
-		if !m.filter.GroupByProject || len(m.groups) == 0 {
+	case "z", "Z":
+		if !m.filter.GroupByProject {
+			return m, m.showToast("请先按 m 切换到项目分组视图", true)
+		}
+		if len(m.groups) == 0 {
 			return m, nil
 		}
 		allCollapsed := true
@@ -564,13 +584,18 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		for _, g := range m.groups {
-			m.collapsed[g.Key] = !allCollapsed
+			if !allCollapsed {
+				m.collapsed[g.Key] = true
+			} else {
+				delete(m.collapsed, g.Key)
+			}
 		}
+		m.persistCollapseState()
 		m.rebuildEntries()
 		if !allCollapsed {
-			return m, m.showToast("已折叠全部项目组", false)
+			return m, m.showToast(fmt.Sprintf("已折叠全部 %d 个项目组", len(m.groups)), false)
 		}
-		return m, m.showToast("已展开全部项目组", false)
+		return m, m.showToast(fmt.Sprintf("已展开全部 %d 个项目组", len(m.groups)), false)
 
 	case "/":
 		m.searchFocused = true
@@ -614,6 +639,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if g, ok := m.selectedGroupHeader(); ok {
 			m.collapsed[g.Key] = !m.collapsed[g.Key]
+			m.persistCollapseState()
 			m.rebuildEntries()
 			return m, nil
 		}
@@ -790,6 +816,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				if e, ok := m.selectedEntry(); ok && e.Kind == entryGroupHeader && wasSelected {
 					key := m.groups[e.GroupIdx].Key
 					m.collapsed[key] = !m.collapsed[key]
+					m.persistCollapseState()
 					m.rebuildEntries()
 				}
 				return m, nil
@@ -866,6 +893,12 @@ func (m Model) entryRenderedHeight(idx int) int {
 		return 1 // top item never needs a leading blank spacer
 	}
 	return e.Height
+}
+
+func (m *Model) persistCollapseState() {
+	if m.metaStore != nil {
+		_ = m.metaStore.SaveCollapsedGroups(m.collapsed)
+	}
 }
 
 func (m *Model) setToastImmediate(msg string, isErr bool) {
