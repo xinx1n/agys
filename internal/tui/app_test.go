@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"database/sql"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -700,6 +701,17 @@ func TestCursorSyncWriterMovesHardwareCursorForIME(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "\x1b[3;18H") {
 		t.Fatalf("should not reposition cursor on altscreen exit, got %q", out.String())
+	}
+
+	// Verify term.File interface satisfaction and Fd() delegation
+	type termFile interface {
+		io.ReadWriteCloser
+		Fd() uintptr
+	}
+	var _ termFile = cw
+	cwStd := NewCursorSyncWriter(os.Stdout, tracker)
+	if cwStd.Fd() != os.Stdout.Fd() {
+		t.Fatalf("expected Fd()=%d, got %d", os.Stdout.Fd(), cwStd.Fd())
 	}
 }
 

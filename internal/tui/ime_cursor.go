@@ -115,3 +115,33 @@ func (w *CursorSyncWriter) Restore() {
 	}
 	_, _ = io.WriteString(w.out, "\x1b[0 q\x1b[?25h")
 }
+
+// Read delegates to underlying reader if present (for term.File compatibility).
+func (w *CursorSyncWriter) Read(p []byte) (int, error) {
+	if r, ok := w.out.(io.Reader); ok {
+		return r.Read(p)
+	}
+	return 0, io.EOF
+}
+
+// Close satisfies io.Closer without closing os.Stdout.
+func (w *CursorSyncWriter) Close() error {
+	return nil
+}
+
+// Fd delegates the file descriptor to the underlying TTY so Bubble Tea can
+// query terminal dimensions and handle SIGWINCH.
+func (w *CursorSyncWriter) Fd() uintptr {
+	if f, ok := w.out.(interface{ Fd() uintptr }); ok {
+		return f.Fd()
+	}
+	return ^uintptr(0)
+}
+
+// Name delegates the file name for termenv.File compatibility.
+func (w *CursorSyncWriter) Name() string {
+	if f, ok := w.out.(interface{ Name() string }); ok {
+		return f.Name()
+	}
+	return ""
+}
