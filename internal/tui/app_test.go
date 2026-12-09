@@ -566,3 +566,107 @@ func TestAutoRefreshSyncsRenamedSession(t *testing.T) {
 		t.Fatalf("expected sync toast, got %q", m.toastText)
 	}
 }
+
+func TestSearchAutocompleteTagsPathsSections(t *testing.T) {
+	cfgDir := t.TempDir()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	_ = st.AddTag("s1", "文档处理")
+
+	cfg := config.DefaultConfig()
+	now := time.Now()
+	sessions := model.BuildSessions([]agy.RawSession{
+		{
+			ID:             "s1",
+			Title:          "文档处理会话",
+			WorkspacePaths: []string{"/Users/demo/work/docs-proj"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      10,
+		},
+		{
+			ID:             "s2",
+			Title:          "个人实验",
+			WorkspacePaths: []string{"/Users/demo/projects/agys"},
+			LastModified:   now.Add(-time.Hour),
+			AppDataDir:     "antigravity-cli",
+			StepCount:      5,
+		},
+	}, map[string]store.SessionMeta{"s1": {ConversationID: "s1", Tags: []string{"文档处理"}}}, cfg)
+
+	m := Model{
+		cfg:         cfg,
+		metaStore:   st,
+		theme:       DefaultTheme(),
+		width:       140,
+		height:      40,
+		showPreview: true,
+		collapsed:   make(map[string]bool),
+		excerpts:    make(map[string]string),
+		searchInput: func() textinput.Model {
+			ti := textinput.New()
+			ti.Width = 50
+			return ti
+		}(),
+		filter:      model.FilterState{GroupByProject: true},
+		allSessions: sessions,
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+
+	// 1. Focus search with '/' and type '@' -> list must NOT shrink, path suggestions appear
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("@")})
+	m = updated.(Model)
+	if len(m.filtered) != 2 {
+		t.Fatalf("typing bare '@' should not filter out sessions, got %d", len(m.filtered))
+	}
+	if m.suggestKind != suggestPath || len(m.suggestItems) != 2 {
+		t.Fatalf("expected 2 path suggestions, got kind=%v len=%d", m.suggestKind, len(m.suggestItems))
+	}
+	if view := m.View(); !strings.Contains(view, "补全项目路径") {
+		t.Fatalf("expected autocomplete box in view")
+	}
+	// Accept with Tab
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	if !strings.Contains(m.searchInput.Value(), "@docs-proj") || len(m.filtered) != 1 {
+		t.Fatalf("expected Tab to insert @docs-proj and filter to 1, got val=%q len=%d", m.searchInput.Value(), len(m.filtered))
+	}
+
+	// 2. Clear and type '#' -> tag suggestions appear
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("#")})
+	m = updated.(Model)
+	if m.suggestKind != suggestTag || len(m.suggestItems) != 1 || m.suggestItems[0].Insert != "#文档处理" {
+		t.Fatalf("expected #文档处理 tag suggestion, got kind=%v items=%+v", m.suggestKind, m.suggestItems)
+	}
+
+	// 3. Clear and type 'sec:' -> section suggestions appear
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	m = updated.(Model)
+	for _, ch := range []rune("sec:") {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		m = updated.(Model)
+	}
+	if m.suggestKind != suggestSection || len(m.suggestItems) < 3 {
+		t.Fatalf("expected section suggestions, got kind=%v len=%d", m.suggestKind, len(m.suggestItems))
+	}
+
+	// Verify split pane heights stay aligned with suggestBox visible
+	_, suggestH := m.renderSuggestBox()
+	m.suggestBoxH = suggestH
+	bodyH := max(6, m.height-5-m.suggestBoxH)
+	left := m.renderListPane(70, bodyH)
+	right := m.renderDetailPane(66, bodyH)
+	if lipgloss.Height(left) != lipgloss.Height(right) {
+		t.Fatalf("split pane heights differ with suggestBox: left=%d right=%d", lipgloss.Height(left), lipgloss.Height(right))
+	}
+}

@@ -104,6 +104,13 @@ type Model struct {
 	searchFocused bool
 	showPreview   bool
 
+	suggestKind     suggestKind
+	suggestItems    []suggestItem
+	suggestCursor   int
+	suggestTokStart int
+	suggestTokEnd   int
+	suggestBoxH     int
+
 	cursor       int
 	scrollOffset int
 	width        int
@@ -485,24 +492,57 @@ func (m Model) updateSearchInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.searchFocused = false
 		m.searchInput.Blur()
+		m.clearSuggestions()
 		return m, nil
+	case "up", "ctrl+p":
+		if m.suggestKind != suggestNone && len(m.suggestItems) > 0 {
+			if m.suggestCursor > 0 {
+				m.suggestCursor--
+			}
+			return m, nil
+		}
+	case "down", "ctrl+n":
+		if m.suggestKind != suggestNone && len(m.suggestItems) > 0 {
+			if m.suggestCursor < len(m.suggestItems)-1 {
+				m.suggestCursor++
+			}
+			return m, nil
+		}
+	case "tab":
+		if m.acceptSuggestion() {
+			return m, nil
+		}
 	case "enter":
+		if m.suggestKind != suggestNone && len(m.suggestItems) > 0 {
+			runes := []rune(m.searchInput.Value())
+			curTok := ""
+			if m.suggestTokStart >= 0 && m.suggestTokEnd <= len(runes) && m.suggestTokStart <= m.suggestTokEnd {
+				curTok = string(runes[m.suggestTokStart:m.suggestTokEnd])
+			}
+			if curTok != m.suggestItems[m.suggestCursor].Insert && m.acceptSuggestion() {
+				return m, nil
+			}
+		}
 		m.searchFocused = false
 		m.searchInput.Blur()
+		m.clearSuggestions()
 		m.applyFilter()
 		return m, nil
 	case "ctrl+f":
 		m.filter.FullTextMode = !m.filter.FullTextMode
 		m.applyFilter()
+		m.refreshSuggestions()
 		return m, nil
 	case "ctrl+l":
 		m.searchInput.SetValue("")
 		m.applyFilter()
+		m.refreshSuggestions()
 		return m, nil
 	}
 	var cmd tea.Cmd
 	m.searchInput, cmd = m.searchInput.Update(msg)
 	m.applyFilter()
+	m.refreshSuggestions()
 	return m, cmd
 }
 
@@ -624,6 +664,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.searchFocused = true
 		blinkCmd := m.searchInput.Focus()
+		m.refreshSuggestions()
 		return m, blinkCmd
 
 	case "ctrl+f":
@@ -631,6 +672,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.searchFocused = true
 		blinkCmd := m.searchInput.Focus()
 		m.applyFilter()
+		m.refreshSuggestions()
 		if m.filter.FullTextMode {
 			return m, tea.Batch(blinkCmd, m.showToast("已切换到 FTS5 对话正文全文检索", false))
 		}
@@ -887,8 +929,8 @@ func (m *Model) cycleTab(dir int) {
 }
 
 func (m Model) listViewportHeight() int {
-	// topbar(1) + search(3) + footer(1) + panel borders(2) + panel header(1) + divider(1) = 9
-	return max(2, m.height-9)
+	// topbar(1) + search(3) + suggestBoxH + footer(1) + panel borders(2) + panel header(1) + divider(1)
+	return max(2, m.height-9-m.suggestBoxH)
 }
 
 func (m *Model) ensureVisible() {
@@ -967,9 +1009,15 @@ func (m Model) View() string {
 
 	topBar := m.renderTopBar()
 	searchBar := m.renderSearchBar()
+	suggestBox, suggestH := m.renderSuggestBox()
+	m.suggestBoxH = suggestH
+	m.ensureVisible()
 	body := m.renderBody()
 	footer := m.renderFooter()
 
+	if suggestH > 0 {
+		return lipgloss.JoinVertical(lipgloss.Left, topBar, searchBar, suggestBox, body, footer)
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, topBar, searchBar, body, footer)
 }
 
@@ -1104,7 +1152,7 @@ func (m Model) renderSearchBar() string {
 }
 
 func (m *Model) renderBody() string {
-	bodyHeight := max(6, m.height-5)
+	bodyHeight := max(6, m.height-5-m.suggestBoxH)
 	split := m.width >= 96 && m.showPreview
 
 	if !split {
@@ -1142,8 +1190,8 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 	lines = append(lines, header, divider)
 
 	m.hitboxes = m.hitboxes[:0]
-	// topbar(1) + search(3) + border(1) + header(1) + divider(1) = 7
-	curScreenY := 7
+	// topbar(1) + search(3) + suggestBoxH + border(1) + header(1) + divider(1)
+	curScreenY := 7 + m.suggestBoxH
 	availH := m.listViewportHeight()
 	usedH := 0
 
