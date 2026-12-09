@@ -454,14 +454,21 @@ func TestKeybindingAuditAndConsistency(t *testing.T) {
 		m = updated.(Model)
 	}
 
-	// 'r' opens Alias input modal
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	// 'R' opens Alias/Rename input modal
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
 	m = updated.(Model)
 	if m.activeModal != modalInput || m.inputModal.Purpose != inputAlias {
-		t.Fatalf("expected 'r' to open Alias modal, got modal=%v purpose=%v", m.activeModal, m.inputModal.Purpose)
+		t.Fatalf("expected 'R' to open Alias modal, got modal=%v purpose=%v", m.activeModal, m.inputModal.Purpose)
 	}
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
+
+	// 'r' refreshes without opening a modal
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected 'r' to refresh without opening modal, got %v", m.activeModal)
+	}
 
 	// Help modal documents keybindings without cramming or truncation and fits within terminal widths
 	for _, width := range []int{120, 96, 76} {
@@ -1033,10 +1040,10 @@ func TestRenameModalPrefillsTitleAndSyncToggle(t *testing.T) {
 	m.filtered = m.allSessions
 	(&m).rebuildEntries()
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
 	m = updated.(Model)
-	if m.activeModal != modalInput || m.inputModal.Input.Value() != "原始对话标题" {
-		t.Fatalf("expected 'r' to prefill '原始对话标题', got modal=%v val=%q", m.activeModal, m.inputModal.Input.Value())
+	if m.inputModal.Purpose != inputAlias || m.inputModal.Input.Value() != "原始对话标题" {
+		t.Fatalf("expected 'R' to prefill '原始对话标题', got purpose=%v val=%q", m.inputModal.Purpose, m.inputModal.Input.Value())
 	}
 	if !m.inputModal.SyncNative {
 		t.Fatal("expected SyncNative=true by default for CLI session")

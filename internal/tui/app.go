@@ -821,7 +821,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "d":
 		m.openDirModal()
 		return m, nil
-	case "r":
+	case "R":
 		m.openInputModal(inputAlias)
 		return m, nil
 	case "n", "N":
@@ -851,7 +851,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showPreview = !m.showPreview
 		return m, nil
 
-	case "R":
+	case "r":
 		m.excerpts = make(map[string]string)
 		if err := m.reloadAllSessions(); err != nil {
 			return m, m.showToast("刷新失败: "+err.Error(), true)
@@ -1679,7 +1679,7 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 	}
 
 	maxLines := max(2, outerH-2)
-	secHint := m.theme.MutedText.Render("r 重命名 · p 置顶 · o 打开 · x 压缩/删除")
+	secHint := m.theme.MutedText.Render("R 重命名 · p 置顶 · o 打开 · x 压缩/删除")
 	if len(lines)+2 <= maxLines {
 		lines = append(lines, "", secHint)
 	}
@@ -1718,7 +1718,7 @@ func (m Model) renderFooter() string {
 			{"d", "迁目录"},
 			{"m", "时间线"},
 			{"z", "全折叠"},
-			{"R", "刷新"},
+			{"r", "刷新"},
 			{"/", "搜索"},
 			{"f", "筛选"},
 			{"s", "排序"},
@@ -1736,7 +1736,7 @@ func (m Model) renderFooter() string {
 			{"n", "备注"},
 			{"d", "目录"},
 			{"x", "维护"},
-			{"R", "刷新"},
+			{"r", "刷新"},
 			{"/", "搜索"},
 			{"f", "筛选"},
 			{"s", "排序"},
@@ -1753,7 +1753,7 @@ func (m Model) renderFooter() string {
 			{"n", "备注"},
 			{"d", "目录"},
 			{"x", "维护"},
-			{"R", "刷新"},
+			{"r", "刷新"},
 			{"/", "搜索"},
 			{"f", "筛选"},
 			{"s", "排序"},
