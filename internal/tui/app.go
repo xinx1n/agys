@@ -499,7 +499,7 @@ func (m Model) updateModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case modalMaint:
 		return m.updateMaintModal(msg)
 	case modalHelp:
-		if msg.String() == "esc" || msg.String() == "?" || msg.String() == "q" {
+		if msg.String() == "esc" || msg.String() == "?" || msg.String() == "？" || msg.String() == "q" {
 			m.activeModal = modalNone
 		}
 		return m, nil
@@ -681,7 +681,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.showToast(fmt.Sprintf("已展开全部 %d 个项目组", len(m.groups)), false)
 
-	case "/":
+	case "/", "／", "、":
 		m.searchFocused = true
 		blinkCmd := m.searchInput.Focus()
 		m.refreshSuggestions()
@@ -830,7 +830,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "x":
 		m.openMaintModal()
 		return m, nil
-	case "?":
+	case "?", "？":
 		m.activeModal = modalHelp
 		return m, nil
 

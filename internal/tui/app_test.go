@@ -1048,3 +1048,39 @@ func TestRenameModalPrefillsTitleAndSyncToggle(t *testing.T) {
 		t.Fatal("expected Tab to toggle SyncNative to false")
 	}
 }
+
+func TestChineseIMEPunctuationShortcuts(t *testing.T) {
+	newM := func() Model {
+		return Model{
+			theme:       DefaultTheme(),
+			width:       120,
+			height:      36,
+			collapsed:   make(map[string]bool),
+			excerpts:    make(map[string]string),
+			searchInput: textinput.New(),
+		}
+	}
+
+	m := newM()
+	// Full-width '？' opens help modal and pressing '？' again closes it
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'？'}})
+	m = updated.(Model)
+	if m.activeModal != modalHelp {
+		t.Fatalf("expected modalHelp after pressing full-width '？', got %v", m.activeModal)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'？'}})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected modalNone after closing help with '？', got %v", m.activeModal)
+	}
+
+	// Full-width '、' and '／' focus search input
+	for _, ch := range []rune{'、', '／'} {
+		m2 := newM()
+		updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		m2 = updated.(Model)
+		if !m2.searchFocused {
+			t.Fatalf("expected searchFocused=true after pressing %q", string(ch))
+		}
+	}
+}
