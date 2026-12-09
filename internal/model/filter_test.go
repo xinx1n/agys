@@ -74,3 +74,37 @@ func TestParseQueryAndApplyFilter(t *testing.T) {
 		t.Fatalf("expected 3 sessions with ShowEmpty=true, got %d", len(got))
 	}
 }
+
+func TestParseQueryIgnoresBarePrefixes(t *testing.T) {
+	now := time.Now()
+	cfg := config.DefaultConfig()
+	sessions := BuildSessions([]agy.RawSession{
+		{
+			ID:             "a1",
+			Title:          "文档处理",
+			WorkspacePaths: []string{"/Users/demo/work/docs"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      10,
+		},
+		{
+			ID:             "a2",
+			Title:          "个人实验",
+			WorkspacePaths: []string{"/Users/demo/projects/demo"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      5,
+		},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	for _, bare := range []string{"@", "#", "sec:", "section:", "ft:", "<", ">"} {
+		pq := ParseQuery(bare)
+		if pq.FreeText != "" || pq.PathFilter != "" || len(pq.Tags) != 0 || pq.Section != "" || pq.FullTextTerm != "" {
+			t.Fatalf("bare prefix %q should parse to empty fields, got %+v", bare, pq)
+		}
+		got := ApplyFilter(sessions, FilterState{Query: bare}, nil, now)
+		if len(got) != 2 {
+			t.Fatalf("bare prefix %q should not filter out sessions, got %d", bare, len(got))
+		}
+	}
+}

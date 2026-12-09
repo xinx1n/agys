@@ -82,6 +82,8 @@ func ParseQuery(q string) ParsedQuery {
 		}
 
 		switch {
+		case tok == "#", tok == "@", tok == "sec:", tok == "section:", tok == "ft:", tok == "<", tok == ">":
+			// Incomplete prefix token being typed; ignore until user adds a value.
 		case strings.HasPrefix(tok, "#") && len(tok) > 1:
 			pq.Tags = append(pq.Tags, strings.TrimPrefix(tok, "#"))
 		case strings.HasPrefix(tok, "sec:") && len(tok) > 4:
