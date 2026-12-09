@@ -183,7 +183,7 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	if w := lipgloss.Width(footer); w > m.width {
 		t.Fatalf("footer width %d exceeds %d", w, m.width)
 	}
-	for _, want := range []string{"时间线", "全折叠", "分区", "备注", "目录", "刷新"} {
+	for _, want := range []string{"时间线", "全折叠", "分区", "备注", "目录", "维护", "帮助"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("expected grouped session footer to contain %q, got %q", want, footer)
 		}
@@ -192,8 +192,8 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	// On project group header: shows 展开/折叠 and omits session-only 备注
 	m.entries = []listEntry{{Kind: entryGroupHeader, GroupIdx: 0, SessionIdx: -1}}
 	groupFooter := m.renderFooter()
-	if !strings.Contains(groupFooter, "展开/折叠") || !strings.Contains(groupFooter, "刷新") {
-		t.Fatalf("expected group footer to contain 展开/折叠 and 刷新, got %q", groupFooter)
+	if !strings.Contains(groupFooter, "展开/折叠") || !strings.Contains(groupFooter, "刷新") || !strings.Contains(groupFooter, "帮助") {
+		t.Fatalf("expected group footer to contain 展开/折叠, 刷新, 帮助, got %q", groupFooter)
 	}
 	if strings.Contains(groupFooter, "备注") {
 		t.Fatalf("expected group footer to omit session-only 备注, got %q", groupFooter)
@@ -201,10 +201,11 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 
 	// Flat mode: shows 分组 and omits 全折叠
 	m.filter.GroupByProject = false
+	m.filtered = []model.Session{{DisplayTitle: "s1"}}
 	m.entries = []listEntry{{Kind: entrySession, SessionIdx: 0}}
 	flatFooter := m.renderFooter()
-	if !strings.Contains(flatFooter, "分组") || !strings.Contains(flatFooter, "备注") {
-		t.Fatalf("expected flat footer to contain 分组 and 备注, got %q", flatFooter)
+	if !strings.Contains(flatFooter, "分组") || !strings.Contains(flatFooter, "备注") || !strings.Contains(flatFooter, "维护") {
+		t.Fatalf("expected flat footer to contain 分组, 备注, 维护, got %q", flatFooter)
 	}
 	if strings.Contains(flatFooter, "全折叠") {
 		t.Fatalf("expected flat footer to omit 全折叠, got %q", flatFooter)
@@ -217,6 +218,23 @@ func TestFooterANSIWidthAndNoGarble(t *testing.T) {
 	}
 	if w := lipgloss.Width(narrow); w > m.width {
 		t.Fatalf("narrow footer width %d exceeds %d", w, m.width)
+	}
+	if !strings.Contains(narrow, "帮助") {
+		t.Fatalf("expected narrow footer to always keep '? 帮助', got %q", narrow)
+	}
+
+	// Verify 'v 隐藏' in detail pane and 'v 显示详情' when showPreview=false
+	m.width = 140
+	m.height = 36
+	m.showPreview = true
+	detail := m.renderDetailPane(66, 30)
+	if !strings.Contains(detail, "v 隐藏") || !strings.Contains(detail, "x 压缩/删除") {
+		t.Fatalf("expected detail pane to surface 'v 隐藏' and 'x 压缩/删除', got:\n%s", detail)
+	}
+	m.showPreview = false
+	listOnly := (&m).renderListPane(136, 30)
+	if !strings.Contains(listOnly, "v 显示详情") {
+		t.Fatalf("expected list-only pane to surface 'v 显示详情', got:\n%s", listOnly)
 	}
 }
 
@@ -325,7 +343,7 @@ func TestToastInSearchBarKeepsFooterVisible(t *testing.T) {
 		t.Fatalf("search bar width %d exceeds %d", w, m.width)
 	}
 	footer := m.renderFooter()
-	if !strings.Contains(footer, "恢复") || !strings.Contains(footer, "分组") || !strings.Contains(footer, "刷新") {
+	if !strings.Contains(footer, "恢复") || !strings.Contains(footer, "分组") || !strings.Contains(footer, "帮助") {
 		t.Fatalf("expected footer shortcuts to remain visible during toast, got: %q", footer)
 	}
 }

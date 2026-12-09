@@ -1255,7 +1255,14 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 	} else {
 		headerText = fmt.Sprintf("全部会话 (%d)", len(m.filtered))
 	}
-	header := m.theme.SectionHeader.Render(headerText)
+	headerLeft := m.theme.SectionHeader.Render(headerText)
+	header := headerLeft
+	if !m.showPreview || m.width < 96 {
+		hint := m.theme.MutedText.Render("v 显示详情")
+		if gap := contentW - lipgloss.Width(headerLeft) - lipgloss.Width(hint); gap >= 2 {
+			header = headerLeft + strings.Repeat(" ", gap) + hint
+		}
+	}
 	divider := m.theme.Divider.Render(strings.Repeat("─", contentW))
 
 	var lines []string
@@ -1512,7 +1519,13 @@ func (m Model) renderDetailPane(innerW, outerH int) string {
 func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int) string {
 	now := time.Now()
 	var lines []string
-	lines = append(lines, m.theme.SectionHeader.Render("项目概览"))
+	hdrLeft := m.theme.SectionHeader.Render("项目概览")
+	hdrRight := m.theme.MutedText.Render("v 隐藏")
+	hdr := hdrLeft
+	if gap := w - lipgloss.Width(hdrLeft) - lipgloss.Width(hdrRight); gap >= 2 {
+		hdr = hdrLeft + strings.Repeat(" ", gap) + hdrRight
+	}
+	lines = append(lines, hdr)
 	lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", w)))
 	lines = append(lines, m.theme.GroupSelected.Render(truncateWidth(g.Name, w)))
 
@@ -1552,9 +1565,13 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 	}
 
 	lines = append(lines, "")
-	lines = append(lines, m.theme.MutedText.Render("提示: Space/Enter 折叠展开 · y 复制目录 · c 复制cd · o 打开 Finder"))
+	lines = append(lines, m.theme.MutedText.Render("Space/Enter 折叠展开 · y 复制目录 · o 打开 · g 分区 · d 迁目录"))
 
 	maxLines := max(2, outerH-2)
+	secHint := m.theme.MutedText.Render("r 别名 · p 置顶 · o 打开 · x 压缩/删除")
+	if len(lines)+2 <= maxLines {
+		lines = append(lines, "", secHint)
+	}
 	if len(lines) > maxLines {
 		lines = lines[:maxLines]
 	}
@@ -1563,7 +1580,13 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 
 func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) string {
 	var lines []string
-	lines = append(lines, m.theme.SectionHeader.Render("会话详情"))
+	hdrLeft := m.theme.SectionHeader.Render("会话详情")
+	hdrRight := m.theme.MutedText.Render("v 隐藏")
+	hdr := hdrLeft
+	if gap := w - lipgloss.Width(hdrLeft) - lipgloss.Width(hdrRight); gap >= 2 {
+		hdr = hdrLeft + strings.Repeat(" ", gap) + hdrRight
+	}
+	lines = append(lines, hdr)
 	lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", w)))
 
 	// Hero title (wrap up to 2 lines cleanly)
@@ -1668,6 +1691,10 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 	}
 
 	maxLines := max(2, outerH-2)
+	secHint := m.theme.MutedText.Render("r 别名 · p 置顶 · o 打开 · x 压缩/删除")
+	if len(lines)+2 <= maxLines {
+		lines = append(lines, "", secHint)
+	}
 	if len(lines) > maxLines {
 		lines = lines[:maxLines]
 	}
@@ -1707,7 +1734,6 @@ func (m Model) renderFooter() string {
 			{"/", "搜索"},
 			{"f", "筛选"},
 			{"s", "排序"},
-			{"?", "帮助"},
 			{"q", "退出"},
 		}
 	case m.filter.GroupByProject:
@@ -1721,11 +1747,11 @@ func (m Model) renderFooter() string {
 			{"g", "分区"},
 			{"n", "备注"},
 			{"d", "目录"},
+			{"x", "维护"},
 			{"R", "刷新"},
 			{"/", "搜索"},
 			{"f", "筛选"},
 			{"s", "排序"},
-			{"?", "帮助"},
 			{"q", "退出"},
 		}
 	default:
@@ -1738,16 +1764,24 @@ func (m Model) renderFooter() string {
 			{"g", "分区"},
 			{"n", "备注"},
 			{"d", "目录"},
+			{"x", "维护"},
 			{"R", "刷新"},
 			{"/", "搜索"},
 			{"f", "筛选"},
 			{"s", "排序"},
-			{"?", "帮助"},
 			{"q", "退出"},
 		}
 	}
 
 	sep := m.theme.FooterSep.Render(" · ")
+	helpItem := m.theme.KeyCap.Render("?") + " " + m.theme.KeyDesc.Render("帮助")
+	helpW := lipgloss.Width(helpItem)
+
+	avail := m.width
+	if avail > 0 && avail > helpW+lipgloss.Width(sep) {
+		avail -= helpW + lipgloss.Width(sep)
+	}
+
 	var line string
 	for _, h := range hints {
 		item := m.theme.KeyCap.Render(h.k) + " " + m.theme.KeyDesc.Render(h.d)
@@ -1755,10 +1789,17 @@ func (m Model) renderFooter() string {
 		if line != "" {
 			next = line + sep + item
 		}
-		if m.width > 0 && lipgloss.Width(next) > m.width {
+		if m.width > 0 && lipgloss.Width(next) > avail {
 			break
 		}
 		line = next
+	}
+	if m.width == 0 || lipgloss.Width(line)+lipgloss.Width(sep)+helpW <= m.width {
+		if line != "" {
+			line += sep + helpItem
+		} else {
+			line = helpItem
+		}
 	}
 	return line
 }
