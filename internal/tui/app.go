@@ -69,6 +69,7 @@ type toastExpiredMsg struct{ seq int }
 type autoRefreshTickMsg struct{}
 
 type maintDoneMsg struct {
+	id      string
 	isClean bool
 	out     string
 	err     error
@@ -420,7 +421,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.showToast("维护执行失败: "+msg.err.Error(), true)
 		}
+		if msg.isClean && m.metaStore != nil {
+			_ = m.metaStore.DeleteSession(msg.id)
+		}
+		m.excerpts = make(map[string]string)
 		_ = m.reloadAllSessions()
+		if m.cfg != nil {
+			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+		}
 		if msg.isClean {
 			return m, m.showToast("✓ 已删除会话", false)
 		}
@@ -1006,8 +1014,29 @@ func runMaintCmd(id string, isClean bool) tea.Cmd {
 		} else {
 			out, err = agy.RunCompact(id)
 		}
-		return maintDoneMsg{isClean: isClean, out: out, err: err}
+		return maintDoneMsg{id: id, isClean: isClean, out: out, err: err}
 	}
+}
+
+func (m Model) activeTagCounts() []store.TagCount {
+	if m.metaStore == nil {
+		return nil
+	}
+	validIDs := make(map[string]bool, len(m.allSessions))
+	for _, s := range m.allSessions {
+		if !m.filter.IncludeApp && !s.IsCLI {
+			continue
+		}
+		if !m.filter.ShowEmpty && model.IsEmptyGhostSession(s) {
+			continue
+		}
+		validIDs[s.Raw.ID] = true
+	}
+	tags, err := m.metaStore.ListTagsForSessions(validIDs)
+	if err != nil {
+		return nil
+	}
+	return tags
 }
 
 func (m Model) View() string {

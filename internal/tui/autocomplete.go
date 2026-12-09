@@ -89,18 +89,13 @@ func (m *Model) refreshSuggestions() {
 
 	switch kind {
 	case suggestTag:
-		if m.metaStore != nil {
-			tags, err := m.metaStore.ListAllTags()
-			if err == nil {
-				for _, tc := range tags {
-					if lowPrefix == "" || strings.Contains(strings.ToLower(tc.Tag), lowPrefix) {
-						items = append(items, suggestItem{
-							Insert: "#" + tc.Tag,
-							Label:  "#" + tc.Tag,
-							Detail: fmt.Sprintf("%d 条", tc.Count),
-						})
-					}
-				}
+		for _, tc := range m.activeTagCounts() {
+			if lowPrefix == "" || strings.Contains(strings.ToLower(tc.Tag), lowPrefix) {
+				items = append(items, suggestItem{
+					Insert: "#" + tc.Tag,
+					Label:  "#" + tc.Tag,
+					Detail: fmt.Sprintf("%d 条", tc.Count),
+				})
 			}
 		}
 

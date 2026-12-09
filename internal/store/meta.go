@@ -204,6 +204,108 @@ func (s *Store) ListAllTags() ([]TagCount, error) {
 	return out, rows.Err()
 }
 
+// ListTagsForSessions counts tags only across conversation IDs present in validIDs.
+func (s *Store) ListTagsForSessions(validIDs map[string]bool) ([]TagCount, error) {
+	if s == nil || s.db == nil {
+		return nil, nil
+	}
+	if validIDs == nil {
+		return s.ListAllTags()
+	}
+
+	rows, err := s.db.Query(`SELECT conversation_id, tag FROM session_tags`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	counts := make(map[string]int)
+	for rows.Next() {
+		var id, tag string
+		if err := rows.Scan(&id, &tag); err != nil {
+			return nil, err
+		}
+		if validIDs[id] {
+			counts[tag]++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]TagCount, 0, len(counts))
+	for tag, cnt := range counts {
+		out = append(out, TagCount{Tag: tag, Count: cnt})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Tag < out[j].Tag
+	})
+	return out, nil
+}
+
+// DeleteSession removes all sidecar metadata and tags for a deleted conversation.
+func (s *Store) DeleteSession(id string) error {
+	if s == nil || s.db == nil || strings.TrimSpace(id) == "" {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`DELETE FROM session_tags WHERE conversation_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM session_meta WHERE conversation_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// PruneOrphans removes sidecar metadata and tags whose conversation_id is not in validIDs.
+func (s *Store) PruneOrphans(validIDs map[string]bool) (int, error) {
+	if s == nil || s.db == nil || validIDs == nil {
+		return 0, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	orphans := make(map[string]bool)
+	for _, q := range []string{`SELECT DISTINCT conversation_id FROM session_meta`, `SELECT DISTINCT conversation_id FROM session_tags`} {
+		rows, err := tx.Query(q)
+		if err != nil {
+			return 0, err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err == nil && !validIDs[id] {
+				orphans[id] = true
+			}
+		}
+		rows.Close()
+	}
+
+	for id := range orphans {
+		if _, err := tx.Exec(`DELETE FROM session_tags WHERE conversation_id = ?`, id); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`DELETE FROM session_meta WHERE conversation_id = ?`, id); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(orphans), nil
+}
+
 func (s *Store) ensureRow(id string) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := s.db.Exec(`

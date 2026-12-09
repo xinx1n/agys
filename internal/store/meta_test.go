@@ -66,4 +66,29 @@ func TestMetaStoreCRUD(t *testing.T) {
 	if !loaded["/Users/demo/work/a"] || !loaded[""] || loaded["/Users/demo/work/b"] {
 		t.Fatalf("unexpected loaded collapsed groups: %+v", loaded)
 	}
+
+	// ListTagsForSessions & DeleteSession & PruneOrphans
+	_ = st.AddTag("orphan-1", "GhostTag")
+	activeTags, err := st.ListTagsForSessions(map[string]bool{id: true})
+	if err != nil || len(activeTags) != 2 {
+		t.Fatalf("expected 2 active tags, got %+v err=%v", activeTags, err)
+	}
+	for _, tc := range activeTags {
+		if tc.Tag == "GhostTag" {
+			t.Fatalf("expected GhostTag to be excluded from activeTags")
+		}
+	}
+
+	pruned, err := st.PruneOrphans(map[string]bool{id: true})
+	if err != nil || pruned != 1 {
+		t.Fatalf("expected 1 pruned orphan, got %d err=%v", pruned, err)
+	}
+
+	if err := st.DeleteSession(id); err != nil {
+		t.Fatalf("DeleteSession failed: %v", err)
+	}
+	afterDel, err := st.LoadAll()
+	if err != nil || len(afterDel) != 0 {
+		t.Fatalf("expected empty store after DeleteSession, got %+v err=%v", afterDel, err)
+	}
 }

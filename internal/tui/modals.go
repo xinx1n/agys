@@ -44,7 +44,7 @@ func (m *Model) openTagModal() {
 		m.setToastImmediate("请先选中一条具体会话", true)
 		return
 	}
-	allTags, _ := m.metaStore.ListAllTags()
+	allTags := m.activeTagCounts()
 	selected := make(map[string]bool, len(s.Meta.Tags))
 	for _, t := range s.Meta.Tags {
 		selected[t] = true
@@ -676,7 +676,7 @@ type filterModalState struct {
 }
 
 func (m *Model) openFilterModal() {
-	tags, _ := m.metaStore.ListAllTags()
+	tags := m.activeTagCounts()
 	m.activeModal = modalFilter
 	m.filterModal = filterModalState{
 		Cursor:  0,
