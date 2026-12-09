@@ -8,6 +8,7 @@ import (
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/xinx1n/agys/internal/store"
 )
 
@@ -82,7 +83,7 @@ func BuildSessions(raw []agy.RawSession, metaMap map[string]store.SessionMeta, c
 		if m.SectionOverride != "" {
 			if m.SectionOverride == SectionUnassigned {
 				s.SectionID = SectionUnassigned
-				s.SectionName = "未分类"
+				s.SectionName = i18n.T("Unassigned", "未分类")
 				s.SectionColor = "#6B7280"
 				s.SectionSource = "override"
 			} else if sec, ok := cfg.FindSection(m.SectionOverride); ok {
@@ -103,7 +104,7 @@ func BuildSessions(raw []agy.RawSession, metaMap map[string]store.SessionMeta, c
 		}
 		if s.SectionID == "" {
 			s.SectionID = SectionUnassigned
-			s.SectionName = "未分类"
+			s.SectionName = i18n.T("Unassigned", "未分类")
 			s.SectionColor = "#6B7280"
 			s.SectionSource = "unassigned"
 		}

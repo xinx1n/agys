@@ -8,6 +8,7 @@ import (
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/xinx1n/agys/internal/model"
 	"github.com/xinx1n/agys/internal/store"
 
@@ -42,7 +43,7 @@ const (
 func (m *Model) openTagModal() {
 	s, ok := m.selectedSession()
 	if !ok {
-		m.setToastImmediate("请先选中一条具体会话", true)
+		m.setToastImmediate(i18n.T("Select a session first", "请先选中一条具体会话"), true)
 		return
 	}
 	allTags := m.activeTagCounts()
@@ -64,7 +65,7 @@ func (m *Model) openTagModal() {
 	}
 
 	ti := textinput.New()
-	ti.Placeholder = "输入新标签后按 Enter 添加..."
+	ti.Placeholder = i18n.T("Type a new tag and press Enter...", "输入新标签后按 Enter 添加...")
 	ti.CharLimit = 40
 	ti.Width = 36
 	ti.Focus()
@@ -129,7 +130,7 @@ func (m Model) updateTagModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.tagModal.Input.SetValue("")
 			m.persistModalTags()
-			return m, m.showToast("已添加标签 #"+newTag, false)
+			return m, m.showToast(i18n.T("Added tag #", "已添加标签 #")+newTag, false)
 		}
 		m.activeModal = modalNone
 		return m, nil
@@ -147,7 +148,7 @@ func (m *Model) persistModalTags() {
 		}
 	}
 	if err := m.metaStore.SetTags(m.tagModal.SessionID, tags); err != nil {
-		m.setToastImmediate("保存标签失败: "+err.Error(), true)
+		m.setToastImmediate(i18n.T("Failed to save tags: ", "保存标签失败: ")+err.Error(), true)
 		return
 	}
 	m.reloadMetaAndApply()
@@ -156,12 +157,12 @@ func (m *Model) persistModalTags() {
 func (m Model) renderTagModal() (string, int) {
 	w := min(58, max(40, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("管理标签") + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Manage Tags", "管理标签")) + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
 	inView, cursorOff := renderBarInputWithOffset(m.tagModal.Input, true, m.theme, m.cursorTracker != nil)
 	sb.WriteString(inView + "\n\n")
 	if len(m.tagModal.Items) == 0 {
-		sb.WriteString(m.theme.MutedText.Render("暂无历史标签，直接输入名称按 Enter 创建") + "\n")
+		sb.WriteString(m.theme.MutedText.Render(i18n.T("No tags yet; type a name and press Enter to create", "暂无历史标签，直接输入名称按 Enter 创建")) + "\n")
 	} else {
 		maxShow := 10
 		start := 0
@@ -188,7 +189,7 @@ func (m Model) renderTagModal() (string, int) {
 			}
 		}
 	}
-	sb.WriteString("\n" + m.theme.MutedText.Render("Space 勾选 · Enter 新建/确认 · Esc 关闭"))
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Space toggle · Enter add/save · Esc close", "Space 勾选 · Enter 新建/确认 · Esc 关闭")))
 	return m.theme.ModalBox.Width(w).Render(sb.String()), cursorOff
 }
 
@@ -260,12 +261,12 @@ func (m *Model) openSectionModal() {
 		}
 		opts = append(opts, sectionAction{
 			Kind:  secActAssign,
-			Label: "未分类",
+			Label: i18n.T("Unassigned", "未分类"),
 			SecID: model.SectionUnassigned,
 		})
 		opts = append(opts, sectionAction{
 			Kind:  secActAssign,
-			Label: "↺ 清除手动覆盖（恢复目录规则自动匹配）",
+			Label: i18n.T("↺ Clear manual override (auto-match by dir rule)", "↺ 清除手动覆盖（恢复目录规则自动匹配）"),
 			SecID: "",
 		})
 	}
@@ -273,7 +274,7 @@ func (m *Model) openSectionModal() {
 		for _, sec := range m.cfg.Sections {
 			opts = append(opts, sectionAction{
 				Kind:  secActAddRule,
-				Label: fmt.Sprintf("加入 [%s] 目录规则", sec.Name),
+				Label: i18n.Tf("Add dir rule to [%s]", "加入 [%s] 目录规则", sec.Name),
 				SecID: sec.ID,
 				Color: sec.Color,
 			})
@@ -281,22 +282,22 @@ func (m *Model) openSectionModal() {
 	}
 	opts = append(opts, sectionAction{
 		Kind:  secActCreate,
-		Label: "+ 新建分区...",
+		Label: i18n.T("+ New Section...", "+ 新建分区..."),
 	})
 	if len(m.cfg.Sections) > 0 {
 		opts = append(opts, sectionAction{
 			Kind:  secActDelete,
-			Label: "✕ 删除已有分区...",
+			Label: i18n.T("✕ Delete Section...", "✕ 删除已有分区..."),
 		})
 	}
 
 	nameTI := textinput.New()
-	nameTI.Placeholder = "例如: 学习 / 副业 / 研究"
+	nameTI.Placeholder = i18n.T("e.g. Study / Side Project / Research", "例如: 学习 / 副业 / 研究")
 	nameTI.CharLimit = 32
 	nameTI.Width = 38
 
 	idTI := textinput.New()
-	idTI.Placeholder = "可选，留空自动生成 (如 study)"
+	idTI.Placeholder = i18n.T("Optional, auto-generated if blank (e.g. study)", "可选，留空自动生成 (如 study)")
 	idTI.CharLimit = 24
 	idTI.Width = 38
 
@@ -367,7 +368,7 @@ func (m Model) updateSectionList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				added, err := m.cfg.AddPathRule(m.cfgPath, opt.SecID, pattern)
 				if err != nil {
 					m.activeModal = modalNone
-					return m, m.showToast("写入规则失败: "+err.Error(), true)
+					return m, m.showToast(i18n.T("Failed to save rule: ", "写入规则失败: ")+err.Error(), true)
 				}
 				if m.sectionModal.SessionID != "" {
 					_ = m.metaStore.SetSectionOverride(m.sectionModal.SessionID, "")
@@ -375,20 +376,20 @@ func (m Model) updateSectionList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.reloadMetaAndApply()
 				m.activeModal = modalNone
 				if added {
-					return m, m.showToast("已添加目录规则: "+pattern, false)
+					return m, m.showToast(i18n.T("Added directory rule: ", "已添加目录规则: ")+pattern, false)
 				}
-				return m, m.showToast("该目录规则已存在", false)
+				return m, m.showToast(i18n.T("Directory rule already exists", "该目录规则已存在"), false)
 			}
 		default:
 			if m.sectionModal.SessionID != "" {
 				if err := m.metaStore.SetSectionOverride(m.sectionModal.SessionID, opt.SecID); err != nil {
 					m.activeModal = modalNone
-					return m, m.showToast("更新分区失败: "+err.Error(), true)
+					return m, m.showToast(i18n.T("Failed to update section: ", "更新分区失败: ")+err.Error(), true)
 				}
 				m.reloadMetaAndApply()
 			}
 			m.activeModal = modalNone
-			return m, m.showToast("已更新分区归属", false)
+			return m, m.showToast(i18n.T("Updated section assignment", "已更新分区归属"), false)
 		}
 	}
 	return m, nil
@@ -443,7 +444,7 @@ func (m Model) updateSectionCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if name == "" {
 			m.sectionModal.Field = 0
 			(&m).syncSectionCreateFocus()
-			m.sectionModal.ErrText = "请输入分区名称"
+			m.sectionModal.ErrText = i18n.T("Please enter a section name", "请输入分区名称")
 			return m, nil
 		}
 		var matchPaths []string
@@ -470,7 +471,7 @@ func (m Model) updateSectionCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.buildTabs()
 		m.reloadMetaAndApply()
 		m.activeModal = modalNone
-		return m, m.showToast("✓ 已新建分区 ["+created.Name+"]", false)
+		return m, m.showToast(i18n.Tf("✓ Created section [%s]", "✓ 已新建分区 [%s]", created.Name), false)
 	}
 
 	var cmd tea.Cmd
@@ -528,7 +529,7 @@ func (m Model) updateSectionDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		target := m.cfg.Sections[m.sectionModal.DelCursor]
 		if err := m.cfg.DeleteSection(m.cfgPath, target.ID); err != nil {
 			m.activeModal = modalNone
-			return m, m.showToast("删除分区失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Failed to delete section: ", "删除分区失败: ")+err.Error(), true)
 		}
 		if m.filter.SectionID == target.ID {
 			m.filter.SectionID = model.SectionAll
@@ -536,7 +537,7 @@ func (m Model) updateSectionDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.buildTabs()
 		m.reloadMetaAndApply()
 		m.activeModal = modalNone
-		return m, m.showToast("✓ 已删除分区 ["+target.Name+"]", false)
+		return m, m.showToast(i18n.Tf("✓ Deleted section [%s]", "✓ 已删除分区 [%s]", target.Name), false)
 	}
 	return m, nil
 }
@@ -546,7 +547,7 @@ func (m Model) renderSectionModal() (string, int, int) {
 	switch m.sectionModal.Mode {
 	case sectionModeCreate:
 		var lines []string
-		lines = append(lines, m.theme.SectionHeader.Render("新建分区"))
+		lines = append(lines, m.theme.SectionHeader.Render(i18n.T("New Section", "新建分区")))
 		lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))))
 		lines = append(lines, "")
 
@@ -554,7 +555,7 @@ func (m Model) renderSectionModal() (string, int, int) {
 		cursorOff := -1
 
 		// Field 0: Name
-		lines = append(lines, m.theme.MutedText.Render("分区名称"))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Section Name", "分区名称")))
 		nameRail := "  "
 		if m.sectionModal.Field == 0 {
 			nameRail = m.theme.AccentRail.Render("┃") + " "
@@ -568,7 +569,7 @@ func (m Model) renderSectionModal() (string, int, int) {
 		lines = append(lines, "")
 
 		// Field 1: ID
-		lines = append(lines, m.theme.MutedText.Render("分区 ID（英文标识，留空自动生成）"))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Section ID (slug, auto-generated if blank)", "分区 ID（英文标识，留空自动生成）")))
 		idRail := "  "
 		if m.sectionModal.Field == 1 {
 			idRail = m.theme.AccentRail.Render("┃") + " "
@@ -582,7 +583,7 @@ func (m Model) renderSectionModal() (string, int, int) {
 		lines = append(lines, "")
 
 		// Field 2: Color Swatch
-		lines = append(lines, m.theme.MutedText.Render("颜色标记（←/→ 切换）"))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Color Badge (←/→ to switch)", "颜色标记（←/→ 切换）")))
 		colRail := "  "
 		if m.sectionModal.Field == 2 {
 			colRail = m.theme.AccentRail.Render("┃") + " "
@@ -609,7 +610,7 @@ func (m Model) renderSectionModal() (string, int, int) {
 			if m.sectionModal.AddDirRule {
 				dot = lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
 			}
-			ruleText := fmt.Sprintf("将目录 %s/** 加入该分区自动规则", truncateWidth(config.ContractHome(m.sectionModal.Dir), 30))
+			ruleText := i18n.Tf("Add dir %s/** to auto-match rules", "将目录 %s/** 加入该分区自动规则", truncateWidth(config.ContractHome(m.sectionModal.Dir), 30))
 			if m.sectionModal.Field == 3 {
 				lines = append(lines, ruleRail+dot+" "+m.theme.TitleSelected.Render(ruleText))
 			} else {
@@ -620,19 +621,19 @@ func (m Model) renderSectionModal() (string, int, int) {
 		if m.sectionModal.ErrText != "" {
 			lines = append(lines, "", lipgloss.NewStyle().Foreground(m.theme.Danger).Render("⚠ "+m.sectionModal.ErrText))
 		}
-		lines = append(lines, "", m.theme.MutedText.Render("Tab/↑/↓ 切换项 · Enter 创建 · Esc 返回"))
+		lines = append(lines, "", m.theme.MutedText.Render(i18n.T("Tab/↑/↓ next field · Enter create · Esc back", "Tab/↑/↓ 切换项 · Enter 创建 · Esc 返回")))
 		return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n")), inputLineRel, cursorOff
 
 	case sectionModeDelete:
 		var sb strings.Builder
-		sb.WriteString(m.theme.SectionHeader.Render("删除已有分区") + "\n")
+		sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Delete Section", "删除已有分区")) + "\n")
 		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
 		if m.sectionModal.DelConfirm && m.sectionModal.DelCursor < len(m.cfg.Sections) {
 			target := m.cfg.Sections[m.sectionModal.DelCursor]
 			sb.WriteString(lipgloss.NewStyle().Foreground(m.theme.Danger).Bold(true).Render(
-				fmt.Sprintf("⚠ 确认删除分区 [%s] (%s)？不会删除会话，原规则将移至未分类。", target.Name, target.ID),
+				i18n.Tf("⚠ Delete section [%s] (%s)? Sessions are kept; rules move to Unassigned.", "⚠ 确认删除分区 [%s] (%s)？不会删除会话，原规则将移至未分类。", target.Name, target.ID),
 			) + "\n\n")
-			sb.WriteString(m.theme.MutedText.Render("按 Enter 确认删除 · Esc 返回"))
+			sb.WriteString(m.theme.MutedText.Render(i18n.T("Enter confirm · Esc back", "按 Enter 确认删除 · Esc 返回")))
 			return m.theme.ModalBox.Width(w).Render(sb.String()), -1, -1
 		}
 		for i, sec := range m.cfg.Sections {
@@ -642,19 +643,19 @@ func (m Model) renderSectionModal() (string, int, int) {
 				rail = m.theme.AccentRail.Render("┃") + " "
 			}
 			dot := m.theme.SectionDot(sec.Name, sec.Color)
-			info := fmt.Sprintf("(%s · %d 条规则)", sec.ID, len(sec.MatchPaths))
+			info := i18n.Tf("(%s · %d rules)", "(%s · %d 条规则)", sec.ID, len(sec.MatchPaths))
 			if focused {
 				sb.WriteString(rail + dot + " " + m.theme.TitleSelected.Render(info) + "\n")
 			} else {
 				sb.WriteString(rail + dot + " " + m.theme.MutedText.Render(info) + "\n")
 			}
 		}
-		sb.WriteString("\n" + m.theme.MutedText.Render("↑/↓ 选择 · Enter 删除 · Esc 返回"))
+		sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("↑/↓ select · Enter delete · Esc back", "↑/↓ 选择 · Enter 删除 · Esc 返回")))
 		return m.theme.ModalBox.Width(w).Render(sb.String()), -1, -1
 
 	default:
 		var sb strings.Builder
-		sb.WriteString(m.theme.SectionHeader.Render("调整与管理分区") + "\n")
+		sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Assign & Manage Sections", "调整与管理分区")) + "\n")
 		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
 		prevGroup := ""
 		for i, opt := range m.sectionModal.Options {
@@ -671,12 +672,12 @@ func (m Model) renderSectionModal() (string, int, int) {
 				}
 				switch grp {
 				case "assign":
-					sb.WriteString(m.theme.MutedText.Render("仅调整当前会话") + "\n")
+					sb.WriteString(m.theme.MutedText.Render(i18n.T("Assign Current Session", "仅调整当前会话")) + "\n")
 				case "rule":
 					ruleDir := truncateWidth(config.ContractHome(m.sectionModal.Dir)+"/**", max(16, w-24))
-					sb.WriteString(m.theme.MutedText.Render("按目录自动归类 · "+ruleDir) + "\n")
+					sb.WriteString(m.theme.MutedText.Render(i18n.T("Auto-classify by Dir · ", "按目录自动归类 · ")+ruleDir) + "\n")
 				case "manage":
-					sb.WriteString(m.theme.MutedText.Render("管理分区") + "\n")
+					sb.WriteString(m.theme.MutedText.Render(i18n.T("Manage Sections", "管理分区")) + "\n")
 				}
 				prevGroup = grp
 			}
@@ -698,7 +699,7 @@ func (m Model) renderSectionModal() (string, int, int) {
 				sb.WriteString(rail + icon + m.theme.Title.Render(opt.Label) + "\n")
 			}
 		}
-		sb.WriteString("\n" + m.theme.MutedText.Render("↑/↓ 选择 · Enter 确认 · Esc 取消"))
+		sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("↑/↓ select · Enter confirm · Esc cancel", "↑/↓ 选择 · Enter 确认 · Esc 取消")))
 		return m.theme.ModalBox.Width(w).Render(sb.String()), -1, -1
 	}
 }
@@ -832,7 +833,7 @@ func (m *Model) toggleSelectedTag(tag string) {
 func (m Model) renderFilterModal() string {
 	w := min(58, max(42, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("高级筛选") + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Advanced Filters", "高级筛选")) + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
 
 	renderToggle := func(idx int, label string, active bool) string {
@@ -851,22 +852,22 @@ func (m Model) renderFilterModal() string {
 		return rail + dot + " " + m.theme.Title.Render(label)
 	}
 
-	sb.WriteString(m.theme.MutedText.Render("状态与范围") + "\n")
-	sb.WriteString(renderToggle(0, "仅显示置顶 (Pinned)", m.filter.PinnedOnly) + "\n")
-	sb.WriteString(renderToggle(1, "仅显示运行中 (Running)", m.filter.RunningOnly) + "\n")
-	sb.WriteString(renderToggle(2, "仅显示目录已失效", m.filter.MissingDirOnly) + "\n")
-	sb.WriteString(renderToggle(3, "包含 Antigravity App 会话", m.filter.IncludeApp) + "\n")
-	sb.WriteString(renderToggle(4, "显示空白会话 (0 步)", m.filter.ShowEmpty) + "\n\n")
+	sb.WriteString(m.theme.MutedText.Render(i18n.T("Status & Scope", "状态与范围")) + "\n")
+	sb.WriteString(renderToggle(0, i18n.T("Pinned only", "仅显示置顶 (Pinned)"), m.filter.PinnedOnly) + "\n")
+	sb.WriteString(renderToggle(1, i18n.T("Running only", "仅显示运行中 (Running)"), m.filter.RunningOnly) + "\n")
+	sb.WriteString(renderToggle(2, i18n.T("Missing directory only", "仅显示目录已失效"), m.filter.MissingDirOnly) + "\n")
+	sb.WriteString(renderToggle(3, i18n.T("Include Antigravity App sessions", "包含 Antigravity App 会话"), m.filter.IncludeApp) + "\n")
+	sb.WriteString(renderToggle(4, i18n.T("Show empty sessions (0 steps)", "显示空白会话 (0 步)"), m.filter.ShowEmpty) + "\n\n")
 
 	// Time window inline segmented pills
-	sb.WriteString(m.theme.MutedText.Render("时间范围") + "\n")
+	sb.WriteString(m.theme.MutedText.Render(i18n.T("Time Window", "时间范围")) + "\n")
 	timeFocused := m.filterModal.Cursor == 5
 	timeRail := "  "
 	if timeFocused {
 		timeRail = m.theme.AccentRail.Render("┃") + " "
 	}
 	windows := []struct{ val, label string }{
-		{"", "全部"},
+		{"", i18n.T("All", "全部")},
 		{"24h", "24h"},
 		{"7d", "7d"},
 		{"30d", "30d"},
@@ -882,7 +883,7 @@ func (m Model) renderFilterModal() string {
 	sb.WriteString(timeRail + strings.Join(pills, " ") + "\n")
 
 	if len(m.filterModal.AllTags) > 0 {
-		sb.WriteString("\n" + m.theme.MutedText.Render("标签筛选") + "\n")
+		sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Filter by Tags", "标签筛选")) + "\n")
 		for ti, tc := range m.filterModal.AllTags {
 			active := false
 			for _, sel := range m.filter.SelectedTags {
@@ -899,12 +900,12 @@ func (m Model) renderFilterModal() string {
 	resetRail := "  "
 	if m.filterModal.Cursor == resetIdx {
 		resetRail = m.theme.AccentRail.Render("┃") + " "
-		sb.WriteString("\n" + resetRail + m.theme.TitleSelected.Render("重置以上所有筛选条件") + "\n")
+		sb.WriteString("\n" + resetRail + m.theme.TitleSelected.Render(i18n.T("Reset all filters", "重置以上所有筛选条件")) + "\n")
 	} else {
-		sb.WriteString("\n" + resetRail + m.theme.MutedText.Render("重置以上所有筛选条件") + "\n")
+		sb.WriteString("\n" + resetRail + m.theme.MutedText.Render(i18n.T("Reset all filters", "重置以上所有筛选条件")) + "\n")
 	}
 
-	sb.WriteString("\n" + m.theme.MutedText.Render("Space/Enter 切换 · ←/→ 时间 · r 重置全部 · Esc 关闭"))
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Space/Enter toggle · ←/→ time · r reset · Esc close", "Space/Enter 切换 · ←/→ 时间 · r 重置全部 · Esc 关闭")))
 	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
@@ -937,13 +938,13 @@ func (m *Model) openDirModal() {
 			}
 		}
 		if len(cliIDs) == 0 {
-			m.setToastImmediate("该项目组内没有可迁移的 CLI 会话", true)
+			m.setToastImmediate(i18n.T("No CLI sessions to relocate in this group", "该项目组内没有可迁移的 CLI 会话"), true)
 			return
 		}
 		state = dirModalState{
 			IsBatch:     true,
 			SessionIDs:  cliIDs,
-			Title:       fmt.Sprintf("项目组 %s (%d 条会话)", g.Name, len(cliIDs)),
+			Title:       i18n.Tf("Group %s (%d sessions)", "项目组 %s (%d 条会话)", g.Name, len(cliIDs)),
 			OriginalDir: g.Dir,
 			IsCLI:       true,
 		}
@@ -957,7 +958,7 @@ func (m *Model) openDirModal() {
 			IsCLI:       s.IsCLI,
 		}
 	} else {
-		m.setToastImmediate("请先选中一条会话或项目组", true)
+		m.setToastImmediate(i18n.T("Select a session or project group first", "请先选中一条会话或项目组"), true)
 		return
 	}
 
@@ -973,7 +974,7 @@ func (m *Model) openDirModal() {
 	}
 
 	ti := textinput.New()
-	ti.Placeholder = "输入目录路径（支持 ~ 和 Tab 补全），或从下方选择..."
+	ti.Placeholder = i18n.T("Type directory path (~ and Tab complete supported), or pick below...", "输入目录路径（支持 ~ 和 Tab 补全），或从下方选择...")
 	initVal := state.OriginalDir
 	if !state.IsBatch {
 		if s, ok := m.selectedSession(); ok && s.EffectiveDir != "" {
@@ -1014,11 +1015,11 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "1":
 			if !m.dirModal.IsCLI {
 				m.activeModal = modalNone
-				return m, m.showToast("仅 CLI 会话支持原地迁移目录", true)
+				return m, m.showToast(i18n.T("Only CLI sessions support directory relocation", "仅 CLI 会话支持原地迁移目录"), true)
 			}
 			cfgDir, err := config.ConfigDir()
 			if err != nil {
-				return m, m.showToast("获取配置目录失败: "+err.Error(), true)
+				return m, m.showToast(i18n.T("Failed to get config dir: ", "获取配置目录失败: ")+err.Error(), true)
 			}
 			res, err := agy.RelocateSessions(agy.RelocateRequest{
 				CLIHome:    config.ExpandHome(m.cfg.CLIHome),
@@ -1028,7 +1029,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				NewDir:     m.dirModal.ChosenDir,
 			})
 			if err != nil {
-				return m, m.showToast("迁移失败: "+err.Error(), true)
+				return m, m.showToast(i18n.T("Relocation failed: ", "迁移失败: ")+err.Error(), true)
 			}
 			for _, id := range res.RelocatedIDs {
 				_ = m.metaStore.SetOverrideDir(id, "")
@@ -1037,7 +1038,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			_ = m.reloadAllSessions()
 			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 			m.activeModal = modalNone
-			return m, m.showToast(fmt.Sprintf("✓ 已原地迁移 %d 条会话 (备份: %s)", len(res.RelocatedIDs), res.BackupID), false)
+			return m, m.showToast(i18n.Tf("✓ Relocated %d sessions (backup: %s)", "✓ 已原地迁移 %d 条会话 (备份: %s)", len(res.RelocatedIDs), res.BackupID), false)
 
 		case "2":
 			if m.dirModal.IsBatch {
@@ -1045,11 +1046,11 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			if err := m.metaStore.SetOverrideDir(m.dirModal.SessionIDs[0], m.dirModal.ChosenDir); err != nil {
 				m.activeModal = modalNone
-				return m, m.showToast("设置逻辑映射失败: "+err.Error(), true)
+				return m, m.showToast(i18n.T("Failed to set logical override: ", "设置逻辑映射失败: ")+err.Error(), true)
 			}
 			m.reloadMetaAndApply()
 			m.activeModal = modalNone
-			return m, m.showToast("✓ 已设置逻辑映射 (恢复时将附带 --add-dir)", false)
+			return m, m.showToast(i18n.T("✓ Set logical directory override (--add-dir on resume)", "✓ 已设置逻辑映射 (恢复时将附带 --add-dir)"), false)
 
 		case "3":
 			if m.dirModal.IsBatch || !m.dirModal.HasOverride {
@@ -1058,7 +1059,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			_ = m.metaStore.SetOverrideDir(m.dirModal.SessionIDs[0], "")
 			m.reloadMetaAndApply()
 			m.activeModal = modalNone
-			return m, m.showToast("✓ 已清除逻辑映射，恢复原始目录", false)
+			return m, m.showToast(i18n.T("✓ Cleared override, restored original directory", "✓ 已清除逻辑映射，恢复原始目录"), false)
 		}
 		return m, nil
 	}
@@ -1133,47 +1134,47 @@ func (m Model) renderDirModal() (string, int) {
 	innerW := max(24, w-6)
 	var sb strings.Builder
 	if m.dirModal.Mode == 1 {
-		sb.WriteString(m.theme.SectionHeader.Render("选择目录变更方式") + "\n")
+		sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Choose Directory Action", "选择目录变更方式")) + "\n")
 		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", innerW)) + "\n")
-		sb.WriteString(m.theme.MutedText.Render("对象  ") + truncateWidth(m.dirModal.Title, max(20, innerW-6)) + "\n")
-		targetLines := wrapWidth(config.ContractHome(m.dirModal.ChosenDir), max(20, innerW-6))
+		sb.WriteString(m.theme.MutedText.Render(i18n.T("Item    ", "对象  ")) + truncateWidth(m.dirModal.Title, max(20, innerW-8)) + "\n")
+		targetLines := wrapWidth(config.ContractHome(m.dirModal.ChosenDir), max(20, innerW-8))
 		for i, tl := range targetLines {
 			if i == 0 {
-				sb.WriteString(m.theme.MutedText.Render("目标  ") + m.theme.TitleSelected.Render(tl) + "\n")
+				sb.WriteString(m.theme.MutedText.Render(i18n.T("Target  ", "目标  ")) + m.theme.TitleSelected.Render(tl) + "\n")
 			} else {
-				sb.WriteString("      " + m.theme.TitleSelected.Render(tl) + "\n")
+				sb.WriteString("        " + m.theme.TitleSelected.Render(tl) + "\n")
 			}
 		}
 		sb.WriteString("\n")
 
-		recPill := m.theme.HeaderPillOn.Render("推荐")
+		recPill := m.theme.HeaderPillOn.Render(i18n.T("Recommended", "推荐"))
 		if m.dirModal.IsBatch {
-			sb.WriteString("  " + m.theme.Title.Render("[1] 批量原地迁移目录") + " " + recPill + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render(fmt.Sprintf("重绑组内 %d 条对话的 agy 目录，自动备份可回滚", len(m.dirModal.SessionIDs))) + "\n\n")
-			sb.WriteString(m.theme.MutedText.Render("按 1 执行 · Esc 返回"))
+			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Batch relocate in-place", "[1] 批量原地迁移目录")) + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(i18n.Tf("Rebind %d sessions in agy storage (auto-backup & rollback)", "重绑组内 %d 条对话的 agy 目录，自动备份可回滚", len(m.dirModal.SessionIDs))) + "\n\n")
+			sb.WriteString(m.theme.MutedText.Render(i18n.T("Press 1 to run · Esc back", "按 1 执行 · Esc 返回")))
 		} else {
-			sb.WriteString("  " + m.theme.Title.Render("[1] 原地迁移目录") + " " + recPill + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render("直接重绑 agy 目录，自动备份可回滚，不产生 fork") + "\n\n")
-			sb.WriteString("  " + m.theme.Title.Render("[2] 仅逻辑映射") + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render("不修改 agy 文件，恢复会话时自动附带 --add-dir") + "\n")
+			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Relocate in-place", "[1] 原地迁移目录")) + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Rebind agy directory directly (auto-backup, no fork)", "直接重绑 agy 目录，自动备份可回滚，不产生 fork")) + "\n\n")
+			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[2] Logical override only", "[2] 仅逻辑映射")) + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Keep agy files untouched; pass --add-dir on resume", "不修改 agy 文件，恢复会话时自动附带 --add-dir")) + "\n")
 			if m.dirModal.HasOverride {
-				sb.WriteString("\n  " + m.theme.Title.Render("[3] 清除逻辑映射") + "\n")
-				sb.WriteString("      " + m.theme.MutedText.Render("移除覆盖记录，恢复显示 agy 原始目录") + "\n")
-				sb.WriteString("\n" + m.theme.MutedText.Render("按 1 / 2 / 3 执行 · Esc 返回"))
+				sb.WriteString("\n  " + m.theme.Title.Render(i18n.T("[3] Clear logical override", "[3] 清除逻辑映射")) + "\n")
+				sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Remove override and restore original agy directory", "移除覆盖记录，恢复显示 agy 原始目录")) + "\n")
+				sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Press 1 / 2 / 3 · Esc back", "按 1 / 2 / 3 执行 · Esc 返回")))
 			} else {
-				sb.WriteString("\n" + m.theme.MutedText.Render("按 1 / 2 执行 · Esc 返回"))
+				sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Press 1 / 2 · Esc back", "按 1 / 2 执行 · Esc 返回")))
 			}
 		}
 		return m.theme.ModalBox.Width(w).Render(sb.String()), -1
 	}
 
-	sb.WriteString(m.theme.SectionHeader.Render("更改关联目录 — "+truncateWidth(m.dirModal.Title, max(16, innerW-16))) + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Relocate Directory — ", "更改关联目录 — ")+truncateWidth(m.dirModal.Title, max(16, innerW-21))) + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", innerW)) + "\n")
 	inView, cursorOff := renderBarInputWithOffset(m.dirModal.Input, true, m.theme, m.cursorTracker != nil)
 	sb.WriteString(inView + "\n\n")
 
 	if len(m.dirModal.Candidates) == 0 {
-		sb.WriteString("  " + m.theme.MutedText.Render("无匹配目录（可直接输入路径按 Enter 继续）") + "\n")
+		sb.WriteString("  " + m.theme.MutedText.Render(i18n.T("No matching directories (type a path and press Enter)", "无匹配目录（可直接输入路径按 Enter 继续）")) + "\n")
 	} else {
 		maxShow := 8
 		start := 0
@@ -1202,7 +1203,7 @@ func (m Model) renderDirModal() (string, int) {
 			sb.WriteString(leftStr + strings.Repeat(" ", gap) + srcTag + "\n")
 		}
 	}
-	sb.WriteString("\n" + m.theme.MutedText.Render("Tab 补全目录 · ↑/↓ 选择 · Enter 下一步 · Esc 取消"))
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Tab complete · ↑/↓ select · Enter next · Esc cancel", "Tab 补全目录 · ↑/↓ 选择 · Enter 下一步 · Esc 取消")))
 	return m.theme.ModalBox.Width(w).Render(sb.String()), cursorOff
 }
 
@@ -1221,7 +1222,7 @@ type inputModalState struct {
 func (m *Model) openInputModal(purpose inputPurpose) {
 	s, ok := m.selectedSession()
 	if !ok {
-		m.setToastImmediate("请先选中一条具体会话", true)
+		m.setToastImmediate(i18n.T("Select a session first", "请先选中一条具体会话"), true)
 		return
 	}
 	ti := textinput.New()
@@ -1229,16 +1230,16 @@ func (m *Model) openInputModal(purpose inputPurpose) {
 	ti.Width = 54
 	ti.Focus()
 
-	title := "重命名对话"
+	title := i18n.T("Rename Conversation", "重命名对话")
 	if purpose == inputAlias {
 		ti.SetValue(s.DisplayTitle)
 		ti.SetCursor(len([]rune(s.DisplayTitle)))
-		ti.Placeholder = "输入新的对话名称..."
+		ti.Placeholder = i18n.T("Enter new conversation title...", "输入新的对话名称...")
 	} else {
-		title = "编辑会话备注（留空清除）"
+		title = i18n.T("Edit Session Note (blank to clear)", "编辑会话备注（留空清除）")
 		ti.SetValue(s.Meta.Note)
 		ti.SetCursor(len([]rune(s.Meta.Note)))
-		ti.Placeholder = "输入备注信息..."
+		ti.Placeholder = i18n.T("Enter note...", "输入备注信息...")
 	}
 
 	m.activeModal = modalInput
@@ -1268,38 +1269,38 @@ func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.inputModal.Purpose == inputAlias {
 			if m.inputModal.SyncNative {
 				if val == "" {
-					return m, m.showToast("原生重命名标题不能为空（按 Tab 切仅别名可留空清除）", true)
+					return m, m.showToast(i18n.T("Native title cannot be empty (Tab to switch to alias-only)", "原生重命名标题不能为空（按 Tab 切仅别名可留空清除）"), true)
 				}
 				cliHome := config.ExpandHome(m.cfg.CLIHome)
 				if err := agy.RenameConversation(cliHome, m.inputModal.SessionID, val); err != nil {
-					return m, m.showToast("重命名失败: "+err.Error(), true)
+					return m, m.showToast(i18n.T("Rename failed: ", "重命名失败: ")+err.Error(), true)
 				}
 				_ = m.metaStore.SetAlias(m.inputModal.SessionID, "")
 				m.excerpts = make(map[string]string)
 				_ = m.reloadAllSessions()
 				m.lastDataFP = agy.DataFingerprint(cliHome, config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 				m.activeModal = modalNone
-				return m, m.showToast("✓ 已重命名对话: "+val, false)
+				return m, m.showToast(i18n.T("✓ Renamed conversation: ", "✓ 已重命名对话: ")+val, false)
 			}
 			err := m.metaStore.SetAlias(m.inputModal.SessionID, val)
 			m.activeModal = modalNone
 			if err != nil {
-				return m, m.showToast("保存别名失败: "+err.Error(), true)
+				return m, m.showToast(i18n.T("Failed to save alias: ", "保存别名失败: ")+err.Error(), true)
 			}
 			m.reloadMetaAndApply()
 			if val == "" {
-				return m, m.showToast("✓ 已清除显示别名", false)
+				return m, m.showToast(i18n.T("✓ Cleared display alias", "✓ 已清除显示别名"), false)
 			}
-			return m, m.showToast("✓ 已设置显示别名", false)
+			return m, m.showToast(i18n.T("✓ Saved display alias", "✓ 已设置显示别名"), false)
 		}
 
 		err := m.metaStore.SetNote(m.inputModal.SessionID, val)
 		m.activeModal = modalNone
 		if err != nil {
-			return m, m.showToast("保存失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Save failed: ", "保存失败: ")+err.Error(), true)
 		}
 		m.reloadMetaAndApply()
-		return m, m.showToast("✓ 已保存备注", false)
+		return m, m.showToast(i18n.T("✓ Saved note", "✓ 已保存备注"), false)
 	}
 	var cmd tea.Cmd
 	m.inputModal.Input, cmd = m.inputModal.Input.Update(msg)
@@ -1314,7 +1315,7 @@ func (m Model) renderInputModal() (string, int, int) {
 	lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", innerW)))
 
 	if m.inputModal.Purpose == inputAlias && m.inputModal.CurrentTitle != "" {
-		lines = append(lines, m.theme.MutedText.Render("当前标题  ")+truncateWidth(m.inputModal.CurrentTitle, max(12, innerW-10)))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Current   ", "当前标题  "))+truncateWidth(m.inputModal.CurrentTitle, max(12, innerW-10)))
 	}
 	lines = append(lines, "")
 
@@ -1327,19 +1328,21 @@ func (m Model) renderInputModal() (string, int, int) {
 		if m.inputModal.IsCLI {
 			dotOn := lipgloss.NewStyle().Foreground(m.theme.Accent).Render("●")
 			dotOff := m.theme.MutedText.Render("○")
+			nativeLabel := i18n.T("Update native agy title (syncs across agy CLI & agys)", "同步修改 agy 原生标题（agy CLI 与 agys 保持一致）")
+			aliasLabel := i18n.T("Set display alias in agys only (agy files untouched)", "仅在 agys 中设置显示别名（不修改 agy 文件）")
 			if m.inputModal.SyncNative {
-				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render("同步修改 agy 原生标题（agy CLI 与 agys 保持一致）"))
-				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render("仅在 agys 中设置显示别名（不修改 agy 文件）"))
+				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render(nativeLabel))
+				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render(aliasLabel))
 			} else {
-				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render("同步修改 agy 原生标题（agy CLI 与 agys 保持一致）"))
-				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render("仅在 agys 中设置显示别名（不修改 agy 文件）"))
+				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render(nativeLabel))
+				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render(aliasLabel))
 			}
 		} else {
-			lines = append(lines, m.theme.MutedText.Render("  ○ 当前为 App 会话，将仅在 agys 中设置显示别名"))
+			lines = append(lines, m.theme.MutedText.Render(i18n.T("  ○ App session: sets display alias in agys only", "  ○ 当前为 App 会话，将仅在 agys 中设置显示别名")))
 		}
-		lines = append(lines, "", m.theme.MutedText.Render("Enter 保存 · Tab 切换方式 · Ctrl+U 清空 · Esc 取消"))
+		lines = append(lines, "", m.theme.MutedText.Render(i18n.T("Enter save · Tab switch mode · Ctrl+U clear · Esc cancel", "Enter 保存 · Tab 切换方式 · Ctrl+U 清空 · Esc 取消")))
 	} else {
-		lines = append(lines, "", m.theme.MutedText.Render("Enter 保存 · Ctrl+U 清空 · Esc 取消"))
+		lines = append(lines, "", m.theme.MutedText.Render(i18n.T("Enter save · Ctrl+U clear · Esc cancel", "Enter 保存 · Ctrl+U 清空 · Esc 取消")))
 	}
 
 	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n")), inputLineRel, cursorOff
@@ -1355,7 +1358,7 @@ type pathsModalState struct {
 func (m *Model) openPathsModal() {
 	s, ok := m.selectedSession()
 	if !ok {
-		m.setToastImmediate("请先选中一条具体会话", true)
+		m.setToastImmediate(i18n.T("Select a session first", "请先选中一条具体会话"), true)
 		return
 	}
 	paths := append([]string{}, s.Raw.WorkspacePaths...)
@@ -1363,7 +1366,7 @@ func (m *Model) openPathsModal() {
 		paths = append([]string{config.ExpandHome(s.Meta.OverrideDir)}, paths...)
 	}
 	if len(paths) == 0 {
-		m.setToastImmediate("该会话没有关联目录", true)
+		m.setToastImmediate(i18n.T("This session has no workspace paths", "该会话没有关联目录"), true)
 		return
 	}
 	m.activeModal = modalPaths
@@ -1389,9 +1392,9 @@ func (m Model) updatePathsModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		chosen := m.pathsModal.Paths[m.pathsModal.Cursor]
 		m.activeModal = modalNone
 		if err := CopyToClipboard(chosen); err != nil {
-			return m, m.showToast("复制失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Copy failed: ", "复制失败: ")+err.Error(), true)
 		}
-		return m, m.showToast("✓ 已复制路径: "+config.ContractHome(chosen), false)
+		return m, m.showToast(i18n.T("✓ Copied path: ", "✓ 已复制路径: ")+config.ContractHome(chosen), false)
 	}
 	return m, nil
 }
@@ -1399,7 +1402,7 @@ func (m Model) updatePathsModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) renderPathsModal() string {
 	w := min(74, max(44, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("选择要复制的路径") + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Choose Path to Copy", "选择要复制的路径")) + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
 	for i, p := range m.pathsModal.Paths {
 		focused := i == m.pathsModal.Cursor
@@ -1411,7 +1414,7 @@ func (m Model) renderPathsModal() string {
 			sb.WriteString(rail + m.theme.Title.Render(config.ContractHome(p)) + "\n")
 		}
 	}
-	sb.WriteString("\n" + m.theme.MutedText.Render("Enter 复制 · Esc 取消"))
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Enter copy · Esc cancel", "Enter 复制 · Esc 取消")))
 	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
@@ -1427,7 +1430,7 @@ type maintModalState struct {
 func (m *Model) openMaintModal() {
 	s, ok := m.selectedSession()
 	if !ok {
-		m.setToastImmediate("请先选中一条具体会话", true)
+		m.setToastImmediate(i18n.T("Select a session first", "请先选中一条具体会话"), true)
 		return
 	}
 	m.activeModal = modalMaint
@@ -1463,16 +1466,16 @@ func (m Model) updateMaintModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) renderMaintModal() string {
 	w := min(68, max(44, m.width-8))
 	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("会话维护 (agy conversations)") + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render(i18n.T("Session Maintenance (agy conversations)", "会话维护 (agy conversations)")) + "\n")
 	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
-	sb.WriteString(m.theme.MutedText.Render("目标: "+truncateWidth(m.maintModal.Title, 52)) + "\n\n")
+	sb.WriteString(m.theme.MutedText.Render(i18n.T("Target: ", "目标: ")+truncateWidth(m.maintModal.Title, 52)) + "\n\n")
 	if m.maintModal.Confirm {
-		sb.WriteString(lipgloss.NewStyle().Foreground(m.theme.Danger).Bold(true).Render("⚠ 确认永久删除此会话？按 Enter 确认，Esc 取消"))
+		sb.WriteString(lipgloss.NewStyle().Foreground(m.theme.Danger).Bold(true).Render(i18n.T("⚠ Permanently delete this session? Press Enter to confirm, Esc to cancel", "⚠ 确认永久删除此会话？按 Enter 确认，Esc 取消")))
 		return m.theme.ModalBox.Width(w).Render(sb.String())
 	}
 	opts := []string{
-		"压缩会话 (agy conversations compact -y <id>，保留备份)",
-		"删除会话 (agy conversations clean -y <id>，不可撤销)",
+		i18n.T("Compact session (agy conversations compact -y <id>, keeps backup)", "压缩会话 (agy conversations compact -y <id>，保留备份)"),
+		i18n.T("Delete session (agy conversations clean -y <id>, irreversible)", "删除会话 (agy conversations clean -y <id>，不可撤销)"),
 	}
 	for i, o := range opts {
 		focused := i == m.maintModal.Cursor
@@ -1484,7 +1487,7 @@ func (m Model) renderMaintModal() string {
 			sb.WriteString(rail + m.theme.Title.Render(o) + "\n")
 		}
 	}
-	sb.WriteString("\n" + m.theme.MutedText.Render("Enter 执行 · Esc 取消"))
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Enter run · Esc cancel", "Enter 执行 · Esc 取消")))
 	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
@@ -1513,7 +1516,7 @@ func (m Model) updateSortModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.applyFilter()
 		m.persistSortState()
 		m.activeModal = modalNone
-		return m, m.showToast("排序: "+m.filter.Sort.LabelWithOrder(m.filter.SortAsc), false)
+		return m, m.showToast(i18n.T("Sort: ", "排序: ")+m.filter.Sort.LabelWithOrder(m.filter.SortAsc), false)
 	}
 
 	switch msg.String() {
@@ -1554,19 +1557,19 @@ func (m Model) renderSortModal() string {
 		desc string
 	}
 	opts := []sortOpt{
-		{"[1]", "修改时间", "最近更新"},
-		{"[2]", "用户输入", "最近提问"},
-		{"[3]", "体积大小", "磁盘占用"},
-		{"[4]", "对话步数", "交互轮次"},
+		{"[1]", i18n.T("Modified", "修改时间"), i18n.T("Latest update", "最近更新")},
+		{"[2]", i18n.T("User Input", "用户输入"), i18n.T("Latest prompt", "最近提问")},
+		{"[3]", i18n.T("Disk Size", "体积大小"), i18n.T("Disk usage", "磁盘占用")},
+		{"[4]", i18n.T("Step Count", "对话步数"), i18n.T("Interaction turns", "交互轮次")},
 	}
 
 	w := min(60, max(44, m.width-8))
 	innerW := w - 6
 	var lines []string
-	lines = append(lines, m.theme.SectionHeader.Render("排序方式"))
+	lines = append(lines, m.theme.SectionHeader.Render(i18n.T("Sort Order", "排序方式")))
 	lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))))
 	lines = append(lines, "")
-	lines = append(lines, m.theme.MutedText.Render("排序字段"))
+	lines = append(lines, m.theme.MutedText.Render(i18n.T("Sort Field", "排序字段")))
 
 	for i, opt := range opts {
 		focused := i == m.sortModal.Cursor
@@ -1579,7 +1582,7 @@ func (m Model) renderSortModal() string {
 		if active {
 			dot = lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
 		}
-		label := fmt.Sprintf("%s %-8s  %s", opt.key, opt.name, opt.desc)
+		label := fmt.Sprintf("%s %-10s  %s", opt.key, opt.name, opt.desc)
 		if focused {
 			lines = append(lines, rail+dot+" "+m.theme.TitleSelected.Render(label))
 		} else {
@@ -1588,20 +1591,22 @@ func (m Model) renderSortModal() string {
 	}
 
 	lines = append(lines, "")
-	lines = append(lines, m.theme.MutedText.Render("排序方向"))
+	lines = append(lines, m.theme.MutedText.Render(i18n.T("Direction", "排序方向")))
+	descLabel := i18n.T("Desc ↓ (Large→Small / New→Old)", "降序 ↓（大→小 / 新→旧）")
+	ascLabel := i18n.T("Asc ↑ (Small→Large / Old→New)", "升序 ↑（小→大 / 旧→新）")
 	descDot := lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
 	ascDot := m.theme.MutedText.Render("○")
-	descTxt := m.theme.TitleSelected.Render("降序 ↓（大→小 / 新→旧）")
-	ascTxt := m.theme.MutedText.Render("升序 ↑（小→大 / 旧→新）")
+	descTxt := m.theme.TitleSelected.Render(descLabel)
+	ascTxt := m.theme.MutedText.Render(ascLabel)
 	if m.sortModal.Asc {
 		descDot = m.theme.MutedText.Render("○")
 		ascDot = lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
-		descTxt = m.theme.MutedText.Render("降序 ↓（大→小 / 新→旧）")
-		ascTxt = m.theme.TitleSelected.Render("升序 ↑（小→大 / 旧→新）")
+		descTxt = m.theme.MutedText.Render(descLabel)
+		ascTxt = m.theme.TitleSelected.Render(ascLabel)
 	}
 	lines = append(lines, "  "+descDot+" "+descTxt+"   "+ascDot+" "+ascTxt)
 	lines = append(lines, "")
-	lines = append(lines, m.theme.MutedText.Render("↑/↓ 或 1-4 选字段 · ←/→/Space 切升降序 · Enter 确认 · Esc 取消"))
+	lines = append(lines, m.theme.MutedText.Render(i18n.T("↑/↓ or 1-4 field · ←/→/Space flip · Enter apply · Esc cancel", "↑/↓ 或 1-4 选字段 · ←/→/Space 切升降序 · Enter 确认 · Esc 取消")))
 	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
 }
 
@@ -1618,59 +1623,59 @@ func (m Model) renderHelpModal() string {
 	}
 
 	navItems := []helpItem{
-		{"↑↓ / jk", "上下选择项目或会话"},
-		{"Home / G", "跳至顶部 / 底部"},
-		{"^u / ^d", "向上 / 向下翻半页"},
-		{"Space", "折叠 / 展开项目组"},
-		{"← / →", "回项目组或折叠 / 展开"},
-		{"m / M", "切换项目分组 / 时间线"},
-		{"z / Z", "全部折叠 / 全部展开"},
-		{"1..9 / Tab", "切换分区标签页"},
+		{"↑↓ / jk", i18n.T("Move selection", "上下选择项目或会话")},
+		{"Home / G", i18n.T("Jump to top / bottom", "跳至顶部 / 底部")},
+		{"^u / ^d", i18n.T("Half page up / down", "向上 / 向下翻半页")},
+		{"Space", i18n.T("Toggle project group", "折叠 / 展开项目组")},
+		{"← / →", i18n.T("Fold or parent / expand", "回项目组或折叠 / 展开")},
+		{"m / M", i18n.T("Projects / Timeline view", "切换项目分组 / 时间线")},
+		{"z / Z", i18n.T("Fold all / Unfold all", "全部折叠 / 全部展开")},
+		{"1..9 / Tab", i18n.T("Switch section tab", "切换分区标签页")},
 	}
 
 	searchItems := []helpItem{
-		{"/", "实时搜索（Tab 补全）"},
-		{"Ctrl+F", "切换正文全文检索"},
-		{"f", "打开高级筛选抽屉"},
-		{"Ctrl+L", "清空搜索与筛选"},
-		{"s / S", "选择排序 / 翻转升降序"},
-		{"a", "切换 CLI / 全部范围"},
+		{"/", i18n.T("Live search (Tab complete)", "实时搜索（Tab 补全）")},
+		{"Ctrl+F", i18n.T("Toggle FTS5 full-text", "切换正文全文检索")},
+		{"f", i18n.T("Open filter drawer", "打开高级筛选抽屉")},
+		{"Ctrl+L", i18n.T("Clear search & filters", "清空搜索与筛选")},
+		{"s / S", i18n.T("Sort modal / flip order", "选择排序 / 翻转升降序")},
+		{"a", i18n.T("Toggle CLI / All scope", "切换 CLI / 全部范围")},
 	}
 
 	actionItems := []helpItem{
-		{"Enter", "进入目录并恢复会话"},
-		{"y / Y", "复制路径（Y 选多路径）"},
-		{"c / C", "复制 cd / resume 命令"},
-		{"o", "在 Finder 中打开目录"},
-		{"R", "重命名对话 / 别名"},
-		{"n", "编辑会话备注"},
-		{"p", "置顶 / 取消置顶"},
-		{"x", "压缩或删除会话"},
+		{"Enter", i18n.T("Resume session in dir", "进入目录并恢复会话")},
+		{"y / Y", i18n.T("Copy path (Y pick multi)", "复制路径（Y 选多路径）")},
+		{"c / C", i18n.T("Copy cd / resume cmd", "复制 cd / resume 命令")},
+		{"o", i18n.T("Open dir in Finder", "在 Finder 中打开目录")},
+		{"R", i18n.T("Rename / set alias", "重命名对话 / 别名")},
+		{"n", i18n.T("Edit session note", "编辑会话备注")},
+		{"p", i18n.T("Pin / unpin session", "置顶 / 取消置顶")},
+		{"x", i18n.T("Compact or delete", "压缩或删除会话")},
 	}
 
 	manageItems := []helpItem{
-		{"t", "管理会话标签"},
-		{"g", "调整 / 新建 / 删除分区"},
-		{"d", "迁移目录（Tab 补全）"},
-		{"v", "显隐右侧详情面板"},
-		{"r", "刷新会话列表"},
-		{"? / q", "关闭帮助 / 退出"},
+		{"t", i18n.T("Manage session tags", "管理会话标签")},
+		{"g", i18n.T("Manage & assign sections", "调整 / 新建 / 删除分区")},
+		{"d", i18n.T("Relocate dir (Tab comp)", "迁移目录（Tab 补全）")},
+		{"v", i18n.T("Toggle detail pane", "显隐右侧详情面板")},
+		{"r", i18n.T("Refresh session list", "刷新会话列表")},
+		{"? / q", i18n.T("Close help / quit", "关闭帮助 / 退出")},
 	}
 
 	syntaxLeft := []helpItem{
-		{"#标签", "按标签筛选"},
-		{"@路径", "按目录路径筛选"},
-		{"<24h / >7d", "按时间筛选（支持 today）"},
+		{i18n.T("#tag", "#标签"), i18n.T("Filter by tag", "按标签筛选")},
+		{i18n.T("@path", "@路径"), i18n.T("Filter by directory", "按目录路径筛选")},
+		{"<24h / >7d", i18n.T("Filter by time (or today)", "按时间筛选（支持 today）")},
 	}
 	syntaxRight := []helpItem{
-		{"sec:work", "按分区精确筛选"},
-		{"ft:关键词", "FTS5 正文全文检索"},
-		{"Tab", "输入 #/@/sec: 自动补全"},
+		{"sec:work", i18n.T("Filter by section", "按分区精确筛选")},
+		{i18n.T("ft:term", "ft:关键词"), i18n.T("FTS5 full-text search", "FTS5 正文全文检索")},
+		{"Tab", i18n.T("Complete # / @ / sec:", "输入 #/@/sec: 自动补全")},
 	}
 
 	renderHeader := func(innerW int) []string {
-		leftHdr := m.theme.SectionHeader.Render("agys 快捷键速查")
-		rightHdr := m.theme.MutedText.Render("按 ? 或 Esc 关闭")
+		leftHdr := m.theme.SectionHeader.Render(i18n.T("agys Cheatsheet", "agys 快捷键速查"))
+		rightHdr := m.theme.MutedText.Render(i18n.T("Press ? or Esc to close", "按 ? 或 Esc 关闭"))
 		gap := max(2, innerW-lipgloss.Width(leftHdr)-lipgloss.Width(rightHdr))
 		return []string{
 			leftHdr + strings.Repeat(" ", gap) + rightHdr,
@@ -1691,20 +1696,20 @@ func (m Model) renderHelpModal() string {
 			rightSyntaxKeyW = 9
 		)
 
-		leftLines := []string{m.theme.SectionHeader.Render("导航与视图")}
+		leftLines := []string{m.theme.SectionHeader.Render(i18n.T("Navigation & Views", "导航与视图"))}
 		for _, it := range navItems {
 			leftLines = append(leftLines, truncateWidth(renderRow(it, leftKeyW), leftColW))
 		}
-		leftLines = append(leftLines, "", m.theme.SectionHeader.Render("搜索与筛选"))
+		leftLines = append(leftLines, "", m.theme.SectionHeader.Render(i18n.T("Search & Filter", "搜索与筛选")))
 		for _, it := range searchItems {
 			leftLines = append(leftLines, truncateWidth(renderRow(it, leftKeyW), leftColW))
 		}
 
-		rightLines := []string{m.theme.SectionHeader.Render("会话操作")}
+		rightLines := []string{m.theme.SectionHeader.Render(i18n.T("Session Actions", "会话操作"))}
 		for _, it := range actionItems {
 			rightLines = append(rightLines, truncateWidth(renderRow(it, rightKeyW), rightColW))
 		}
-		rightLines = append(rightLines, "", m.theme.SectionHeader.Render("整理与界面"))
+		rightLines = append(rightLines, "", m.theme.SectionHeader.Render(i18n.T("Organize & UI", "整理与界面")))
 		for _, it := range manageItems {
 			rightLines = append(rightLines, truncateWidth(renderRow(it, rightKeyW), rightColW))
 		}
@@ -1721,7 +1726,7 @@ func (m Model) renderHelpModal() string {
 			bodyLines = append(bodyLines, padRightWidth(leftLines[i], leftColW)+sep+rightLines[i])
 		}
 
-		syntaxLines := []string{m.theme.SectionHeader.Render("行内搜索语法")}
+		syntaxLines := []string{m.theme.SectionHeader.Render(i18n.T("Inline Search Syntax", "行内搜索语法"))}
 		for i := range syntaxLeft {
 			l := truncateWidth(renderRow(syntaxLeft[i], leftKeyW), leftColW)
 			r := truncateWidth(renderRow(syntaxRight[i], rightSyntaxKeyW), rightColW)
@@ -1748,11 +1753,11 @@ func (m Model) renderHelpModal() string {
 			lines = append(lines, truncateWidth(renderRow(it, keyColW), innerW))
 		}
 	}
-	addSection("导航与视图", navItems)
-	addSection("搜索与筛选", searchItems)
-	addSection("会话操作", actionItems)
-	addSection("整理与界面", manageItems)
-	addSection("行内搜索语法", append(append([]helpItem{}, syntaxLeft...), syntaxRight...))
+	addSection(i18n.T("Navigation & Views", "导航与视图"), navItems)
+	addSection(i18n.T("Search & Filter", "搜索与筛选"), searchItems)
+	addSection(i18n.T("Session Actions", "会话操作"), actionItems)
+	addSection(i18n.T("Organize & UI", "整理与界面"), manageItems)
+	addSection(i18n.T("Inline Search Syntax", "行内搜索语法"), append(append([]helpItem{}, syntaxLeft...), syntaxRight...))
 
 	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
 }

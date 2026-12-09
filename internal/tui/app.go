@@ -8,6 +8,7 @@ import (
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/xinx1n/agys/internal/model"
 	"github.com/xinx1n/agys/internal/store"
 
@@ -141,7 +142,7 @@ func (m *Model) SetCursorTracker(ct *CursorTracker) {
 // NewModel constructs the TUI model with initial loaded sessions.
 func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initialFilter model.FilterState) (Model, error) {
 	ti := textinput.New()
-	ti.Placeholder = "搜索标题 / 路径 / #标签 / sec:work / @路径 / ft:正文..."
+	ti.Placeholder = i18n.T("Search title / path / #tag / sec:work / @path / ft:body...", "搜索标题 / 路径 / #标签 / sec:work / @路径 / ft:正文...")
 	ti.CharLimit = 200
 	ti.Width = 50
 
@@ -186,11 +187,11 @@ func (m Model) PendingLaunch() *LaunchAction {
 }
 
 func (m *Model) buildTabs() {
-	tabs := []tabItem{{ID: model.SectionAll, Label: "全部"}}
+	tabs := []tabItem{{ID: model.SectionAll, Label: i18n.T("All", "全部")}}
 	for _, sec := range m.cfg.Sections {
 		tabs = append(tabs, tabItem{ID: sec.ID, Label: sec.Name, Color: sec.Color})
 	}
-	tabs = append(tabs, tabItem{ID: model.SectionUnassigned, Label: "未分类"})
+	tabs = append(tabs, tabItem{ID: model.SectionUnassigned, Label: i18n.T("Unassigned", "未分类")})
 	m.tabs = tabs
 }
 
@@ -432,7 +433,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.lastDataFP = fp
 				m.excerpts = make(map[string]string)
 				if err := (&m).reloadAllSessions(); err == nil {
-					return m, tea.Batch(autoRefreshTickCmd(), m.showToast("↻ 已同步最新会话", false))
+					return m, tea.Batch(autoRefreshTickCmd(), m.showToast(i18n.T("↻ Synced latest sessions", "↻ 已同步最新会话"), false))
 				}
 			}
 		}
@@ -440,7 +441,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case maintDoneMsg:
 		if msg.err != nil {
-			return m, m.showToast("维护执行失败: "+msg.err.Error(), true)
+			return m, m.showToast(i18n.T("Action failed: ", "维护执行失败: ")+msg.err.Error(), true)
 		}
 		if msg.isClean && m.metaStore != nil {
 			_ = m.metaStore.DeleteSession(msg.id)
@@ -451,9 +452,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 		}
 		if msg.isClean {
-			return m, m.showToast("✓ 已删除会话", false)
+			return m, m.showToast(i18n.T("✓ Session deleted", "✓ 已删除会话"), false)
 		}
-		return m, m.showToast("✓ 已压缩会话", false)
+		return m, m.showToast(i18n.T("✓ Session compacted", "✓ 已压缩会话"), false)
 
 	case tea.MouseMsg:
 		if m.activeModal != modalNone {
@@ -672,13 +673,13 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.rebuildEntries()
 		if m.filter.GroupByProject {
-			return m, m.showToast("视图: 按项目目录汇集", false)
+			return m, m.showToast(i18n.T("View: Grouped by project", "视图: 按项目目录汇集"), false)
 		}
-		return m, m.showToast("视图: 按时间线平铺", false)
+		return m, m.showToast(i18n.T("View: Timeline", "视图: 按时间线平铺"), false)
 
 	case "z", "Z":
 		if !m.filter.GroupByProject {
-			return m, m.showToast("请先按 m 切换到项目分组视图", true)
+			return m, m.showToast(i18n.T("Press m to switch to Project view first", "请先按 m 切换到项目分组视图"), true)
 		}
 		if len(m.groups) == 0 {
 			return m, nil
@@ -700,9 +701,9 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.persistCollapseState()
 		m.rebuildEntries()
 		if !allCollapsed {
-			return m, m.showToast(fmt.Sprintf("已折叠全部 %d 个项目组", len(m.groups)), false)
+			return m, m.showToast(i18n.Tf("Folded all %d project groups", "已折叠全部 %d 个项目组", len(m.groups)), false)
 		}
-		return m, m.showToast(fmt.Sprintf("已展开全部 %d 个项目组", len(m.groups)), false)
+		return m, m.showToast(i18n.Tf("Unfolded all %d project groups", "已展开全部 %d 个项目组", len(m.groups)), false)
 
 	case "/", "／", "、":
 		m.searchFocused = true
@@ -717,9 +718,9 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.applyFilter()
 		m.refreshSuggestions()
 		if m.filter.FullTextMode {
-			return m, tea.Batch(blinkCmd, m.showToast("已切换到 FTS5 对话正文全文检索", false))
+			return m, tea.Batch(blinkCmd, m.showToast(i18n.T("Switched to FTS5 full-text search", "已切换到 FTS5 对话正文全文检索"), false))
 		}
-		return m, tea.Batch(blinkCmd, m.showToast("已切换到模糊标题/路径搜索", false))
+		return m, tea.Batch(blinkCmd, m.showToast(i18n.T("Switched to fuzzy title/path search", "已切换到模糊标题/路径搜索"), false))
 
 	case "ctrl+l":
 		m.searchInput.SetValue("")
@@ -729,7 +730,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filter.TimeWindow = ""
 		m.filter.SelectedTags = nil
 		m.applyFilter()
-		return m, m.showToast("已清空搜索与筛选", false)
+		return m, m.showToast(i18n.T("Cleared search and filters", "已清空搜索与筛选"), false)
 
 	case "tab":
 		m.cycleTab(1)
@@ -757,7 +758,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if !s.IsCLI {
-			return m, m.showToast("此会话为 App 会话，暂不支持直接用 agy --resume 启动", true)
+			return m, m.showToast(i18n.T("App sessions cannot be resumed via agy --resume", "此会话为 App 会话，暂不支持直接用 agy --resume 启动"), true)
 		}
 		var addDir string
 		if s.Meta.OverrideDir != "" {
@@ -774,12 +775,12 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "y":
 		dir := m.activeDir()
 		if dir == "" {
-			return m, m.showToast("当前选中项没有关联目录", true)
+			return m, m.showToast(i18n.T("No workspace directory for this item", "当前选中项没有关联目录"), true)
 		}
 		if err := CopyToClipboard(dir); err != nil {
-			return m, m.showToast("复制失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Copy failed: ", "复制失败: ")+err.Error(), true)
 		}
-		return m, m.showToast("✓ 已复制路径: "+config.ContractHome(dir), false)
+		return m, m.showToast(i18n.T("✓ Copied path: ", "✓ 已复制路径: ")+config.ContractHome(dir), false)
 
 	case "Y":
 		m.openPathsModal()
@@ -788,49 +789,49 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "c":
 		dir := m.activeDir()
 		if dir == "" {
-			return m, m.showToast("当前选中项没有关联目录", true)
+			return m, m.showToast(i18n.T("No workspace directory for this item", "当前选中项没有关联目录"), true)
 		}
 		cmdStr := fmt.Sprintf("cd '%s'", strings.ReplaceAll(dir, "'", `'\''`))
 		if err := CopyToClipboard(cmdStr); err != nil {
-			return m, m.showToast("复制失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Copy failed: ", "复制失败: ")+err.Error(), true)
 		}
-		return m, m.showToast("✓ 已复制 cd 命令", false)
+		return m, m.showToast(i18n.T("✓ Copied cd command", "✓ 已复制 cd 命令"), false)
 
 	case "C":
 		s, ok := m.selectedSession()
 		if !ok {
-			return m, m.showToast("请先选中一条具体会话", true)
+			return m, m.showToast(i18n.T("Select a session first", "请先选中一条具体会话"), true)
 		}
 		cmdStr := "agy --resume " + s.Raw.ID
 		if err := CopyToClipboard(cmdStr); err != nil {
-			return m, m.showToast("复制失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Copy failed: ", "复制失败: ")+err.Error(), true)
 		}
-		return m, m.showToast("✓ 已复制命令: "+cmdStr, false)
+		return m, m.showToast(i18n.T("✓ Copied command: ", "✓ 已复制命令: ")+cmdStr, false)
 
 	case "o":
 		dir := m.activeDir()
 		if dir == "" {
-			return m, m.showToast("当前选中项没有关联目录", true)
+			return m, m.showToast(i18n.T("No workspace directory for this item", "当前选中项没有关联目录"), true)
 		}
 		if err := agy.OpenDirectory(dir, m.cfg.OpenCommand); err != nil {
-			return m, m.showToast("打开目录失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Open directory failed: ", "打开目录失败: ")+err.Error(), true)
 		}
-		return m, m.showToast("✓ 已打开目录", false)
+		return m, m.showToast(i18n.T("✓ Opened directory", "✓ 已打开目录"), false)
 
 	case "p":
 		s, ok := m.selectedSession()
 		if !ok {
-			return m, m.showToast("请先选中一条具体会话", true)
+			return m, m.showToast(i18n.T("Select a session first", "请先选中一条具体会话"), true)
 		}
 		pinned, err := m.metaStore.TogglePin(s.Raw.ID)
 		if err != nil {
-			return m, m.showToast("置顶失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Pin failed: ", "置顶失败: ")+err.Error(), true)
 		}
 		m.reloadMetaAndApply()
 		if pinned {
-			return m, m.showToast("★ 已置顶会话", false)
+			return m, m.showToast(i18n.T("★ Session pinned", "★ 已置顶会话"), false)
 		}
-		return m, m.showToast("已取消置顶", false)
+		return m, m.showToast(i18n.T("Unpinned session", "已取消置顶"), false)
 
 	case "t":
 		m.openTagModal()
@@ -865,15 +866,15 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filter.SortAsc = !m.filter.SortAsc
 		m.applyFilter()
 		m.persistSortState()
-		return m, m.showToast("排序: "+m.filter.Sort.LabelWithOrder(m.filter.SortAsc), false)
+		return m, m.showToast(i18n.T("Sort: ", "排序: ")+m.filter.Sort.LabelWithOrder(m.filter.SortAsc), false)
 
 	case "a":
 		m.filter.IncludeApp = !m.filter.IncludeApp
 		_ = m.reloadAllSessions()
 		if m.filter.IncludeApp {
-			return m, m.showToast("显示范围: CLI + App 全部会话", false)
+			return m, m.showToast(i18n.T("Scope: CLI + App sessions", "显示范围: CLI + App 全部会话"), false)
 		}
-		return m, m.showToast("显示范围: 仅 CLI 会话", false)
+		return m, m.showToast(i18n.T("Scope: CLI sessions only", "显示范围: 仅 CLI 会话"), false)
 
 	case "v":
 		m.showPreview = !m.showPreview
@@ -882,12 +883,12 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.excerpts = make(map[string]string)
 		if err := m.reloadAllSessions(); err != nil {
-			return m, m.showToast("刷新失败: "+err.Error(), true)
+			return m, m.showToast(i18n.T("Refresh failed: ", "刷新失败: ")+err.Error(), true)
 		}
 		if m.cfg != nil {
 			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 		}
-		return m, m.showToast("✓ 已刷新会话列表", false)
+		return m, m.showToast(i18n.T("✓ Session list refreshed", "✓ 已刷新会话列表"), false)
 	}
 	return m, nil
 }
@@ -1069,7 +1070,7 @@ func (m Model) activeTagCounts() []store.TagCount {
 
 func (m Model) View() string {
 	if m.width == 0 || m.height == 0 {
-		return "加载中..."
+		return i18n.T("Loading...", "加载中...")
 	}
 
 	if m.activeModal != modalNone {
@@ -1159,9 +1160,9 @@ func (m *Model) renderTopBar() string {
 	}
 
 	left := strings.Join(parts, " ")
-	viewPill := "项目分组"
+	viewPill := i18n.T("Projects", "项目分组")
 	if !m.filter.GroupByProject {
-		viewPill = "时间线"
+		viewPill = i18n.T("Timeline", "时间线")
 	}
 	srcPill := "CLI"
 	if m.filter.IncludeApp {
@@ -1181,20 +1182,20 @@ func (m *Model) renderTopBar() string {
 }
 
 func (m Model) renderSearchBar() string {
-	modeBadge := m.theme.HeaderPill.Render("模糊")
+	modeBadge := m.theme.HeaderPill.Render(i18n.T("Fuzzy", "模糊"))
 	if m.filter.FullTextMode || strings.Contains(m.searchInput.Value(), "ft:") {
 		modeBadge = m.theme.HeaderPillOn.Render("FTS5")
 	}
 
 	var chips []string
 	if m.filter.PinnedOnly {
-		chips = append(chips, "★ 置顶")
+		chips = append(chips, i18n.T("★ Pinned", "★ 置顶"))
 	}
 	if m.filter.RunningOnly {
-		chips = append(chips, "● 运行中")
+		chips = append(chips, i18n.T("● Running", "● 运行中"))
 	}
 	if m.filter.MissingDirOnly {
-		chips = append(chips, "✗ 缺目录")
+		chips = append(chips, i18n.T("✗ Missing Dir", "✗ 缺目录"))
 	}
 	if m.filter.TimeWindow != "" {
 		chips = append(chips, "<"+m.filter.TimeWindow)
@@ -1281,14 +1282,14 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 
 	var headerText string
 	if m.filter.GroupByProject {
-		headerText = fmt.Sprintf("项目目录 (%d 组 · %d 条)", len(m.groups), len(m.filtered))
+		headerText = i18n.Tf("Projects (%d groups · %d)", "项目目录 (%d 组 · %d 条)", len(m.groups), len(m.filtered))
 	} else {
-		headerText = fmt.Sprintf("全部会话 (%d)", len(m.filtered))
+		headerText = i18n.Tf("All Sessions (%d)", "全部会话 (%d)", len(m.filtered))
 	}
 	headerLeft := m.theme.SectionHeader.Render(headerText)
 	header := headerLeft
 	if !m.showPreview || m.width < 96 {
-		hint := m.theme.MutedText.Render("v 显示详情")
+		hint := m.theme.MutedText.Render(i18n.T("v details", "v 显示详情"))
 		if gap := contentW - lipgloss.Width(headerLeft) - lipgloss.Width(hint); gap >= 2 {
 			header = headerLeft + strings.Repeat(" ", gap) + hint
 		}
@@ -1305,7 +1306,7 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 	usedH := 0
 
 	if len(m.entries) == 0 {
-		lines = append(lines, "", m.theme.MutedText.Render("  没有匹配的会话（按 Ctrl+L 清空筛选）"))
+		lines = append(lines, "", m.theme.MutedText.Render(i18n.T("  No matching sessions (press Ctrl+L to clear filters)", "  没有匹配的会话（按 Ctrl+L 清空筛选）")))
 	} else {
 		for idx := m.scrollOffset; idx < len(m.entries); idx++ {
 			e := m.entries[idx]
@@ -1378,7 +1379,7 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 		prefix = withBg(m.theme.AccentRail, bg, true).Render("┃") + bgStr(" ", bg, true)
 	}
 
-	rightText := fmt.Sprintf("%d 条", len(g.Sessions))
+	rightText := i18n.Tf("%d", "%d 条", len(g.Sessions))
 	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightText)
 	rightW := lipgloss.Width(rightPart)
 
@@ -1444,7 +1445,7 @@ func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW
 		tagStr = bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render(strings.Join(tagParts, " "))
 	}
 	if s.Meta.OverrideDir != "" {
-		tagStr += bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render("改目录")
+		tagStr += bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render(i18n.T("Moved", "改目录"))
 	}
 
 	rightMeta := formatRightMeta(s.HumanAge(now), s.HumanSize())
@@ -1512,12 +1513,12 @@ func (m Model) renderFlatCard(s model.Session, selected bool, contentW int, now 
 		tagStr = " " + m.theme.TagChip.Render(strings.Join(tagParts, " "))
 	}
 	if s.Meta.OverrideDir != "" {
-		tagStr += " " + m.theme.TagChip.Render("改目录")
+		tagStr += " " + m.theme.TagChip.Render(i18n.T("Moved", "改目录"))
 	}
 
 	dirDisplay := config.ContractHome(s.EffectiveDir)
 	if dirDisplay == "" {
-		dirDisplay = "(无项目目录)"
+		dirDisplay = i18n.T("(No workspace)", "(无项目目录)")
 	}
 	usedW := 2 + lipgloss.Width(secDot) + lipgloss.Width(tagStr) + 2
 	dirTrunc := truncateWidth(dirDisplay, max(8, contentW-usedW))
@@ -1533,7 +1534,7 @@ func (m Model) renderDetailPane(innerW, outerH int) string {
 	}
 	s, ok := m.selectedSession()
 	if !ok {
-		return m.theme.Panel.Width(innerW).Height(outerH - 2).Render(m.theme.MutedText.Render("未选中会话"))
+		return m.theme.Panel.Width(innerW).Height(outerH - 2).Render(m.theme.MutedText.Render(i18n.T("No session selected", "未选中会话")))
 	}
 	return m.renderSessionInspector(s, innerW, outerH, w)
 }
@@ -1541,8 +1542,8 @@ func (m Model) renderDetailPane(innerW, outerH int) string {
 func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int) string {
 	now := time.Now()
 	var lines []string
-	hdrLeft := m.theme.SectionHeader.Render("项目概览")
-	hdrRight := m.theme.MutedText.Render("v 隐藏")
+	hdrLeft := m.theme.SectionHeader.Render(i18n.T("Project Overview", "项目概览"))
+	hdrRight := m.theme.MutedText.Render(i18n.T("v hide", "v 隐藏"))
 	hdr := hdrLeft
 	if gap := w - lipgloss.Width(hdrLeft) - lipgloss.Width(hdrRight); gap >= 2 {
 		hdr = hdrLeft + strings.Repeat(" ", gap) + hdrRight
@@ -1553,32 +1554,32 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 
 	pills := []string{
 		m.theme.SectionBadge(g.SectionName, g.SectionColor),
-		m.theme.HeaderPill.Render(fmt.Sprintf("%d 个会话", len(g.Sessions))),
+		m.theme.HeaderPill.Render(i18n.Tf("%d sessions", "%d 个会话", len(g.Sessions))),
 		m.theme.HeaderPill.Render(g.HumanSize()),
 	}
 	lines = append(lines, strings.Join(pills, " "))
 	lines = append(lines, "")
 
 	// Path sub-card
-	dirBadge := lipgloss.NewStyle().Foreground(m.theme.Danger).Render("✗ 磁盘目录不存在")
+	dirBadge := lipgloss.NewStyle().Foreground(m.theme.Danger).Render(i18n.T("✗ Directory missing", "✗ 磁盘目录不存在"))
 	if g.Dir == "" {
-		dirBadge = m.theme.MutedText.Render("○ 无关联目录")
+		dirBadge = m.theme.MutedText.Render(i18n.T("○ No workspace", "○ 无关联目录"))
 	} else if g.DirExists {
-		dirBadge = lipgloss.NewStyle().Foreground(m.theme.Success).Render("✓ 目录存在")
+		dirBadge = lipgloss.NewStyle().Foreground(m.theme.Success).Render(i18n.T("✓ Directory exists", "✓ 目录存在"))
 	}
 	pathDisplay := g.Dir
 	if pathDisplay == "" {
-		pathDisplay = "(无项目目录)"
+		pathDisplay = i18n.T("(No workspace)", "(无项目目录)")
 	}
 	pathBlock := append([]string{dirBadge}, wrapWidth(pathDisplay, max(12, w-4))...)
 	lines = append(lines, m.theme.SubCard.Width(w).Render(strings.Join(pathBlock, "\n")))
 	lines = append(lines, "")
 
-	lines = append(lines, m.theme.SectionHeader.Render("最近活动 · "+g.HumanAge(now)))
+	lines = append(lines, m.theme.SectionHeader.Render(i18n.T("Recent Activity · ", "最近活动 · ")+g.HumanAge(now)))
 	maxSessions := max(3, outerH-16)
 	for i, s := range g.Sessions {
 		if i >= maxSessions {
-			lines = append(lines, m.theme.MutedText.Render(fmt.Sprintf("  ... 还有 %d 条会话", len(g.Sessions)-maxSessions)))
+			lines = append(lines, m.theme.MutedText.Render(i18n.Tf("  ... and %d more", "  ... 还有 %d 条会话", len(g.Sessions)-maxSessions)))
 			break
 		}
 		meta := fmt.Sprintf("%s · %s", s.HumanAge(now), s.HumanSize())
@@ -1587,7 +1588,7 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 	}
 
 	lines = append(lines, "")
-	lines = append(lines, m.theme.MutedText.Render("Space/Enter 折叠展开 · y 复制目录 · o 打开 · g 分区 · d 迁目录"))
+	lines = append(lines, m.theme.MutedText.Render(i18n.T("Space/Enter fold · y copy path · o open · g section · d relocate", "Space/Enter 折叠展开 · y 复制目录 · o 打开 · g 分区 · d 迁目录")))
 
 	maxLines := max(2, outerH-2)
 	if len(lines) > maxLines {
@@ -1598,8 +1599,8 @@ func (m Model) renderGroupInspector(g model.ProjectGroup, innerW, outerH, w int)
 
 func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) string {
 	var lines []string
-	hdrLeft := m.theme.SectionHeader.Render("会话详情")
-	hdrRight := m.theme.MutedText.Render("v 隐藏")
+	hdrLeft := m.theme.SectionHeader.Render(i18n.T("Session Details", "会话详情"))
+	hdrRight := m.theme.MutedText.Render(i18n.T("v hide", "v 隐藏"))
 	hdr := hdrLeft
 	if gap := w - lipgloss.Width(hdrLeft) - lipgloss.Width(hdrRight); gap >= 2 {
 		hdr = hdrLeft + strings.Repeat(" ", gap) + hdrRight
@@ -1615,7 +1616,7 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 		lines = append(lines, m.theme.TitleSelected.Render(tl))
 	}
 	if s.Meta.Alias != "" && s.Raw.Title != "" {
-		lines = append(lines, m.theme.MutedText.Render("原标题: "+truncateWidth(s.Raw.Title, w-8)))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Original: ", "原标题: ")+truncateWidth(s.Raw.Title, w-10)))
 	}
 
 	// Status & Section Pill bar
@@ -1629,25 +1630,25 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 		m.theme.HeaderPill.Render(srcTag),
 	}
 	if s.Meta.Pinned {
-		pills = append(pills, lipgloss.NewStyle().Foreground(m.theme.Warning).Background(m.theme.Surface).Padding(0, 1).Render("★ 置顶"))
+		pills = append(pills, lipgloss.NewStyle().Foreground(m.theme.Warning).Background(m.theme.Surface).Padding(0, 1).Render(i18n.T("★ Pinned", "★ 置顶")))
 	}
 	lines = append(lines, strings.Join(pills, " "))
 	lines = append(lines, "")
 
 	// Project Path Sub-card
-	dirBadge := lipgloss.NewStyle().Foreground(m.theme.Danger).Render("✗ 磁盘目录不存在")
+	dirBadge := lipgloss.NewStyle().Foreground(m.theme.Danger).Render(i18n.T("✗ Directory missing", "✗ 磁盘目录不存在"))
 	if s.EffectiveDir == "" {
-		dirBadge = m.theme.MutedText.Render("○ 无关联目录")
+		dirBadge = m.theme.MutedText.Render(i18n.T("○ No workspace", "○ 无关联目录"))
 	} else if s.DirExists {
-		dirBadge = lipgloss.NewStyle().Foreground(m.theme.Success).Render("✓ 目录存在")
+		dirBadge = lipgloss.NewStyle().Foreground(m.theme.Success).Render(i18n.T("✓ Directory exists", "✓ 目录存在"))
 	}
 	var pathLines []string
-	pathLines = append(pathLines, m.theme.MutedText.Render("项目目录  ")+dirBadge)
+	pathLines = append(pathLines, m.theme.MutedText.Render(i18n.T("Workspace  ", "项目目录  "))+dirBadge)
 	if s.EffectiveDir != "" {
 		pathLines = append(pathLines, wrapWidth(s.EffectiveDir, max(12, w-4))...)
 	}
 	if s.Meta.OverrideDir != "" && s.OriginalDir != "" && s.OriginalDir != s.EffectiveDir {
-		pathLines = append(pathLines, m.theme.MutedText.Render("原目录: "+truncateWidth(config.ContractHome(s.OriginalDir), max(10, w-12))))
+		pathLines = append(pathLines, m.theme.MutedText.Render(i18n.T("Original: ", "原目录: ")+truncateWidth(config.ContractHome(s.OriginalDir), max(10, w-12))))
 	}
 	lines = append(lines, m.theme.SubCard.Width(w).Render(strings.Join(pathLines, "\n")))
 	lines = append(lines, "")
@@ -1657,22 +1658,22 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 	if !s.Raw.LastModified.IsZero() {
 		modTime = s.Raw.LastModified.Format("2006-01-02 15:04")
 	}
-	lines = append(lines, fmt.Sprintf("%s %s   %s %d 步   %s %s",
-		m.theme.MutedText.Render("修改:"), modTime,
-		m.theme.MutedText.Render("步数:"), s.Raw.StepCount,
-		m.theme.MutedText.Render("体积:"), s.HumanSize(),
+	lines = append(lines, fmt.Sprintf("%s %s   %s %s   %s %s",
+		m.theme.MutedText.Render(i18n.T("Modified:", "修改:")), modTime,
+		m.theme.MutedText.Render(i18n.T("Steps:", "步数:")), i18n.Tf("%d", "%d 步", s.Raw.StepCount),
+		m.theme.MutedText.Render(i18n.T("Size:", "体积:")), s.HumanSize(),
 	))
 
 	secDetail := s.SectionName
 	switch s.SectionSource {
 	case "override":
-		secDetail += " (手动指定)"
+		secDetail += i18n.T(" (manual)", " (手动指定)")
 	case "rule":
-		secDetail += " (规则: " + s.MatchedRule + ")"
+		secDetail += i18n.Tf(" (rule: %s)", " (规则: %s)", s.MatchedRule)
 	default:
-		secDetail += " (未匹配规则)"
+		secDetail += i18n.T(" (unmatched)", " (未匹配规则)")
 	}
-	lines = append(lines, m.theme.MutedText.Render("分区: ")+truncateWidth(secDetail, w-6))
+	lines = append(lines, m.theme.MutedText.Render(i18n.T("Section: ", "分区: "))+truncateWidth(secDetail, w-9))
 	lines = append(lines, m.theme.MutedText.Render("ID:   "+s.Raw.ID))
 
 	if len(s.Meta.Tags) > 0 {
@@ -1680,36 +1681,36 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 		for _, t := range s.Meta.Tags {
 			chips = append(chips, m.theme.TagChip.Render("#"+t))
 		}
-		lines = append(lines, m.theme.MutedText.Render("标签: ")+strings.Join(chips, " "))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Tags: ", "标签: "))+strings.Join(chips, " "))
 	} else {
-		lines = append(lines, m.theme.MutedText.Render("标签: (无，按 t 添加)"))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Tags: (none, press t to add)", "标签: (无，按 t 添加)")))
 	}
 
 	if s.Meta.Note != "" {
-		lines = append(lines, m.theme.MutedText.Render("备注: ")+truncateWidth(s.Meta.Note, w-6))
+		lines = append(lines, m.theme.MutedText.Render(i18n.T("Note: ", "备注: "))+truncateWidth(s.Meta.Note, w-6))
 	}
 
 	lines = append(lines, "")
 	rail := m.theme.AccentRail.Render("│") + " "
 	if hit, ok := m.ftsHits[s.Raw.ID]; ok {
-		lines = append(lines, m.theme.SectionHeader.Render(fmt.Sprintf("全文命中 (%s)", hit.Field)))
+		lines = append(lines, m.theme.SectionHeader.Render(i18n.Tf("Full-text Hit (%s)", "全文命中 (%s)", hit.Field)))
 		for _, l := range wrapWidth(hit.Snippet, max(12, w-3)) {
 			lines = append(lines, rail+highlightTerm(l, hit.MatchedTerm, m.theme.MatchHighlight))
 		}
 	} else if ex := m.excerpts[s.Raw.ID]; ex != "" {
-		lines = append(lines, m.theme.SectionHeader.Render("首条提问摘要"))
+		lines = append(lines, m.theme.SectionHeader.Render(i18n.T("First Prompt", "首条提问摘要")))
 		for _, l := range wrapWidth(ex, max(12, w-3)) {
 			lines = append(lines, rail+m.theme.SecondaryText.Render(l))
 		}
 	} else if s.Raw.Preview != "" {
-		lines = append(lines, m.theme.SectionHeader.Render("预览"))
+		lines = append(lines, m.theme.SectionHeader.Render(i18n.T("Preview", "预览")))
 		for _, l := range wrapWidth(s.Raw.Preview, max(12, w-3)) {
 			lines = append(lines, rail+m.theme.SecondaryText.Render(l))
 		}
 	}
 
 	maxLines := max(2, outerH-2)
-	secHint := m.theme.MutedText.Render("R 重命名 · p 置顶 · o 打开 · x 压缩/删除")
+	secHint := m.theme.MutedText.Render(i18n.T("R rename · p pin · o open · x maint", "R 重命名 · p 置顶 · o 打开 · x 压缩/删除"))
 	if len(lines)+2 <= maxLines {
 		lines = append(lines, "", secHint)
 	}
@@ -1740,59 +1741,59 @@ func (m Model) renderFooter() string {
 	switch {
 	case onGroup:
 		hints = []hint{
-			{"Enter", "展开/折叠"},
-			{"y", "路径"},
+			{"Enter", i18n.T("fold", "展开/折叠")},
+			{"y", i18n.T("path", "路径")},
 			{"c", "cd"},
-			{"o", "打开"},
-			{"g", "分区"},
-			{"d", "迁目录"},
-			{"m", "时间线"},
-			{"z", "全折叠"},
-			{"r", "刷新"},
-			{"/", "搜索"},
-			{"f", "筛选"},
-			{"s", "排序"},
-			{"q", "退出"},
+			{"o", i18n.T("open", "打开")},
+			{"g", i18n.T("section", "分区")},
+			{"d", i18n.T("move", "迁目录")},
+			{"m", i18n.T("timeline", "时间线")},
+			{"z", i18n.T("fold all", "全折叠")},
+			{"r", i18n.T("refresh", "刷新")},
+			{"/", i18n.T("search", "搜索")},
+			{"f", i18n.T("filter", "筛选")},
+			{"s", i18n.T("sort", "排序")},
+			{"q", i18n.T("quit", "退出")},
 		}
 	case m.filter.GroupByProject:
 		hints = []hint{
-			{"Enter", "恢复"},
-			{"y", "路径"},
+			{"Enter", i18n.T("resume", "恢复")},
+			{"y", i18n.T("path", "路径")},
 			{"c", "cd"},
-			{"m", "时间线"},
-			{"z", "全折叠"},
-			{"t", "标签"},
-			{"g", "分区"},
-			{"n", "备注"},
-			{"d", "目录"},
-			{"x", "维护"},
-			{"r", "刷新"},
-			{"/", "搜索"},
-			{"f", "筛选"},
-			{"s", "排序"},
-			{"q", "退出"},
+			{"m", i18n.T("timeline", "时间线")},
+			{"z", i18n.T("fold all", "全折叠")},
+			{"t", i18n.T("tags", "标签")},
+			{"g", i18n.T("section", "分区")},
+			{"n", i18n.T("note", "备注")},
+			{"d", i18n.T("dir", "目录")},
+			{"x", i18n.T("maint", "维护")},
+			{"r", i18n.T("refresh", "刷新")},
+			{"/", i18n.T("search", "搜索")},
+			{"f", i18n.T("filter", "筛选")},
+			{"s", i18n.T("sort", "排序")},
+			{"q", i18n.T("quit", "退出")},
 		}
 	default:
 		hints = []hint{
-			{"Enter", "恢复"},
-			{"y", "路径"},
+			{"Enter", i18n.T("resume", "恢复")},
+			{"y", i18n.T("path", "路径")},
 			{"c", "cd"},
-			{"m", "分组"},
-			{"t", "标签"},
-			{"g", "分区"},
-			{"n", "备注"},
-			{"d", "目录"},
-			{"x", "维护"},
-			{"r", "刷新"},
-			{"/", "搜索"},
-			{"f", "筛选"},
-			{"s", "排序"},
-			{"q", "退出"},
+			{"m", i18n.T("grouped", "分组")},
+			{"t", i18n.T("tags", "标签")},
+			{"g", i18n.T("section", "分区")},
+			{"n", i18n.T("note", "备注")},
+			{"d", i18n.T("dir", "目录")},
+			{"x", i18n.T("maint", "维护")},
+			{"r", i18n.T("refresh", "刷新")},
+			{"/", i18n.T("search", "搜索")},
+			{"f", i18n.T("filter", "筛选")},
+			{"s", i18n.T("sort", "排序")},
+			{"q", i18n.T("quit", "退出")},
 		}
 	}
 
 	sep := m.theme.FooterSep.Render(" · ")
-	helpItem := m.theme.KeyCap.Render("?") + " " + m.theme.KeyDesc.Render("帮助")
+	helpItem := m.theme.KeyCap.Render("?") + " " + m.theme.KeyDesc.Render(i18n.T("help", "帮助"))
 	helpW := lipgloss.Width(helpItem)
 
 	avail := m.width

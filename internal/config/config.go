@@ -10,6 +10,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 // SectionColors provides a curated palette of soft accent colors for new sections.
@@ -34,7 +35,8 @@ type SectionConfig struct {
 
 // Config holds user preferences and section classification rules for agys.
 type Config struct {
-	DefaultSource string          `toml:"default_source"` // "cli" or "all"
+	Language      string          `toml:"language,omitempty"` // "auto", "en", or "zh"
+	DefaultSource string          `toml:"default_source"`     // "cli" or "all"
 	CLIHome       string          `toml:"cli_home"`
 	AppHome       string          `toml:"app_home"`
 	OpenCommand   string          `toml:"open_command"`
@@ -53,9 +55,29 @@ func ConfigDir() (string, error) {
 	return filepath.Join(home, ".config", "agys"), nil
 }
 
+// PeekLanguage reads the language setting from an existing config.toml without creating it.
+func PeekLanguage() string {
+	dir, err := ConfigDir()
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if err != nil {
+		return ""
+	}
+	var partial struct {
+		Language string `toml:"language"`
+	}
+	if _, err := toml.Decode(string(data), &partial); err != nil {
+		return ""
+	}
+	return partial.Language
+}
+
 // DefaultConfig returns a ready-to-use configuration tailored to common paths.
 func DefaultConfig() *Config {
 	return &Config{
+		Language:      "auto",
 		DefaultSource: "cli",
 		CLIHome:       "~/.gemini/antigravity-cli",
 		AppHome:       "~/.gemini/antigravity",
@@ -63,7 +85,7 @@ func DefaultConfig() *Config {
 		Sections: []SectionConfig{
 			{
 				ID:    "work",
-				Name:  "工作",
+				Name:  i18n.T("Work", "工作"),
 				Color: "#60A5FA",
 				MatchPaths: []string{
 					"~/work/**",
@@ -71,7 +93,7 @@ func DefaultConfig() *Config {
 			},
 			{
 				ID:    "personal",
-				Name:  "个人",
+				Name:  i18n.T("Personal", "个人"),
 				Color: "#34D399",
 				MatchPaths: []string{
 					"~/projects/**",
@@ -80,7 +102,7 @@ func DefaultConfig() *Config {
 			},
 			{
 				ID:    "temp",
-				Name:  "临时",
+				Name:  i18n.T("Temp", "临时"),
 				Color: "#FBBF24",
 				MatchPaths: []string{
 					"~/tmp/**",
@@ -289,18 +311,18 @@ func GenerateSectionID(name string, existing []SectionConfig) string {
 func (c *Config) AddSection(cfgPath string, sec SectionConfig) (SectionConfig, error) {
 	sec.Name = strings.TrimSpace(sec.Name)
 	if sec.Name == "" {
-		return SectionConfig{}, errors.New("分区名称不能为空")
+		return SectionConfig{}, errors.New(i18n.T("section name cannot be empty", "分区名称不能为空"))
 	}
 	sec.ID = strings.ToLower(strings.TrimSpace(sec.ID))
 	if sec.ID == "" {
 		sec.ID = GenerateSectionID(sec.Name, c.Sections)
 	}
 	if sec.ID == "all" || sec.ID == "unassigned" {
-		return SectionConfig{}, fmt.Errorf("分区 ID %q 为保留名称", sec.ID)
+		return SectionConfig{}, fmt.Errorf(i18n.T("section ID %q is reserved", "分区 ID %q 为保留名称"), sec.ID)
 	}
 	for _, existing := range c.Sections {
 		if strings.EqualFold(existing.ID, sec.ID) {
-			return SectionConfig{}, fmt.Errorf("分区 ID %q 已存在", sec.ID)
+			return SectionConfig{}, fmt.Errorf(i18n.T("section ID %q already exists", "分区 ID %q 已存在"), sec.ID)
 		}
 	}
 	sec.Color = strings.TrimSpace(sec.Color)
@@ -329,7 +351,7 @@ func (c *Config) DeleteSection(cfgPath, sectionID string) error {
 		}
 	}
 	if idx < 0 {
-		return fmt.Errorf("未找到分区: %s", sectionID)
+		return fmt.Errorf(i18n.T("section not found: %s", "未找到分区: %s"), sectionID)
 	}
 	prev := append([]SectionConfig(nil), c.Sections...)
 	c.Sections = append(c.Sections[:idx], c.Sections[idx+1:]...)

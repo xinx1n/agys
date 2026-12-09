@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/xinx1n/agys/internal/agy"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/sahilm/fuzzy"
 )
 
@@ -23,13 +24,13 @@ const (
 func (s SortField) Name() string {
 	switch s {
 	case SortUserInput:
-		return "用户输入"
+		return i18n.T("User Input", "用户输入")
 	case SortSize:
-		return "体积"
+		return i18n.T("Size", "体积")
 	case SortSteps:
-		return "步数"
+		return i18n.T("Steps", "步数")
 	default:
-		return "修改时间"
+		return i18n.T("Modified", "修改时间")
 	}
 }
 

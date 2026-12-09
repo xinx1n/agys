@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xinx1n/agys/internal/i18n"
 	_ "modernc.org/sqlite"
 )
 
@@ -65,21 +66,21 @@ func EncodeFileURI(absPath string) string {
 // creating a complete restorable backup beforehand.
 func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 	if len(req.SessionIDs) == 0 {
-		return nil, errors.New("未指定需要迁移的会话")
+		return nil, errors.New(i18n.T("no sessions specified for relocation", "未指定需要迁移的会话"))
 	}
 	newDir := filepath.Clean(strings.TrimSpace(req.NewDir))
 	if newDir == "" || newDir == "." {
-		return nil, errors.New("目标目录不能为空")
+		return nil, errors.New(i18n.T("target directory cannot be empty", "目标目录不能为空"))
 	}
 	info, err := os.Stat(newDir)
 	if err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("目标目录不存在或不是文件夹: %s", newDir)
+		return nil, fmt.Errorf(i18n.T("target directory does not exist or is not a folder: %s", "目标目录不存在或不是文件夹: %s"), newDir)
 	}
 	oldDir := ""
 	if strings.TrimSpace(req.OldDir) != "" {
 		oldDir = filepath.Clean(strings.TrimSpace(req.OldDir))
 		if oldDir == newDir {
-			return nil, errors.New("目标目录与原目录相同，无需迁移")
+			return nil, errors.New(i18n.T("target directory is the same as the original directory", "目标目录与原目录相同，无需迁移"))
 		}
 	}
 
@@ -94,13 +95,13 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		}
 	}
 	if len(uniqueIDs) == 0 {
-		return nil, errors.New("未指定有效的会话 ID")
+		return nil, errors.New(i18n.T("no valid session IDs specified", "未指定有效的会话 ID"))
 	}
 
 	// Step 1: Read-only validation (ensure every target exists, is IDLE, and collect exact old URI variants).
 	roDB, err := OpenReadOnly(summaryDBPath)
 	if err != nil {
-		return nil, fmt.Errorf("无法读取 agy 索引库: %w", err)
+		return nil, fmt.Errorf(i18n.T("failed to read agy index db: %w", "无法读取 agy 索引库: %w"), err)
 	}
 	oldURIs := make(map[string]bool)
 	oldPaths := make(map[string]bool)
@@ -115,7 +116,7 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		err := roDB.QueryRow(`SELECT COALESCE(status,''), COALESCE(workspace_uris,'') FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&status, &wsJSON)
 		if err == sql.ErrNoRows {
 			roDB.Close()
-			return nil, fmt.Errorf("会话不存在于 agy 索引库: %s", id)
+			return nil, fmt.Errorf(i18n.T("session not found in agy index db: %s", "会话不存在于 agy 索引库: %s"), id)
 		}
 		if err != nil {
 			roDB.Close()
@@ -123,7 +124,7 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		}
 		if strings.Contains(strings.ToUpper(status), "RUNNING") {
 			roDB.Close()
-			return nil, fmt.Errorf("会话 %s 正在运行中 (RUNNING)，请先结束对话再迁移目录", id[:min(8, len(id))])
+			return nil, fmt.Errorf(i18n.T("session %s is RUNNING; finish it before relocating", "会话 %s 正在运行中 (RUNNING)，请先结束对话再迁移目录"), id[:min(8, len(id))])
 		}
 		var uris []string
 		if wsJSON != "" && wsJSON != "[]" {
@@ -155,7 +156,7 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 	}
 	backupDir := filepath.Join(req.BackupRoot, backupID)
 	if err := os.MkdirAll(backupDir, 0o755); err != nil {
-		return nil, fmt.Errorf("创建备份目录失败: %w", err)
+		return nil, fmt.Errorf(i18n.T("failed to create backup directory: %w", "创建备份目录失败: %w"), err)
 	}
 
 	relFiles := []string{
@@ -190,14 +191,14 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		if _, err := os.Stat(src); err == nil {
 			entry.Existed = true
 			if err := copyFile(src, filepath.Join(backupDir, bname)); err != nil {
-				return nil, fmt.Errorf("备份文件失败 (%s): %w", rel, err)
+				return nil, fmt.Errorf(i18n.T("failed to back up file (%s): %w", "备份文件失败 (%s): %w"), rel, err)
 			}
 		}
 		manifest.Files = append(manifest.Files, entry)
 	}
 	mBytes, _ := json.MarshalIndent(manifest, "", "  ")
 	if err := os.WriteFile(filepath.Join(backupDir, "manifest.json"), mBytes, 0o644); err != nil {
-		return nil, fmt.Errorf("写入备份清单失败: %w", err)
+		return nil, fmt.Errorf(i18n.T("failed to write backup manifest: %w", "写入备份清单失败: %w"), err)
 	}
 
 	// Build URI replacer.
@@ -217,13 +218,13 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 			continue
 		}
 		if err := rewriteConversationDB(convDBPath, uriReplacer); err != nil {
-			return nil, fmt.Errorf("更新会话库 %s 失败 (可用 agys rollback %s 还原): %w", id[:min(8, len(id))], backupID, err)
+			return nil, fmt.Errorf(i18n.T("failed to update session db %s (restore with agys rollback %s): %w", "更新会话库 %s 失败 (可用 agys rollback %s 还原): %w"), id[:min(8, len(id))], backupID, err)
 		}
 	}
 
 	// Step 4: Update conversation_summaries.db (workspace_uris, raw_summary, conversations_fts).
 	if err := rewriteSummaryDB(summaryDBPath, uniqueIDs, oldURIs, oldPaths, newDir, newURI, uriReplacer); err != nil {
-		return nil, fmt.Errorf("更新索引库失败 (可用 agys rollback %s 还原): %w", backupID, err)
+		return nil, fmt.Errorf(i18n.T("failed to update index db (restore with agys rollback %s): %w", "更新索引库失败 (可用 agys rollback %s 还原): %w"), backupID, err)
 	}
 
 	// Step 5: Update jetbox_summaries_proto.pb if present.
@@ -458,7 +459,7 @@ func RollbackBackup(backupRoot, backupID string) (*BackupManifest, error) {
 	backupDir := filepath.Join(backupRoot, backupID)
 	data, err := os.ReadFile(filepath.Join(backupDir, "manifest.json"))
 	if err != nil {
-		return nil, fmt.Errorf("未找到备份 %s: %w", backupID, err)
+		return nil, fmt.Errorf(i18n.T("backup %s not found: %w", "未找到备份 %s: %w"), backupID, err)
 	}
 	var m BackupManifest
 	if err := json.Unmarshal(data, &m); err != nil {
@@ -477,10 +478,10 @@ func RollbackBackup(backupRoot, backupID string) (*BackupManifest, error) {
 		src := filepath.Join(backupDir, f.BackupName)
 		content, err := os.ReadFile(src)
 		if err != nil {
-			return nil, fmt.Errorf("读取备份文件失败 (%s): %w", f.BackupName, err)
+			return nil, fmt.Errorf(i18n.T("failed to read backup file (%s): %w", "读取备份文件失败 (%s): %w"), f.BackupName, err)
 		}
 		if err := writeFileAtomic(dst, content, 0o600); err != nil {
-			return nil, fmt.Errorf("恢复文件失败 (%s): %w", f.RelPath, err)
+			return nil, fmt.Errorf(i18n.T("failed to restore file (%s): %w", "恢复文件失败 (%s): %w"), f.RelPath, err)
 		}
 	}
 	return &m, nil

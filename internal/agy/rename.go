@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 // FormatPbtxtTitle formats title as a protobuf text-format field (`title:"..."`)
@@ -66,21 +68,21 @@ func UpsertAnnotationTitle(pbtxtPath, newTitle string) error {
 func RenameConversation(cliHome, id, newTitle string) error {
 	newTitle = strings.TrimSpace(newTitle)
 	if newTitle == "" {
-		return errors.New("新标题不能为空")
+		return errors.New(i18n.T("new title cannot be empty", "新标题不能为空"))
 	}
 	if strings.TrimSpace(id) == "" {
-		return errors.New("会话 ID 不能为空")
+		return errors.New(i18n.T("session ID cannot be empty", "会话 ID 不能为空"))
 	}
 
 	annoPath := filepath.Join(cliHome, "annotations", id+".pbtxt")
 	if err := UpsertAnnotationTitle(annoPath, newTitle); err != nil {
-		return fmt.Errorf("更新注解标题失败: %w", err)
+		return fmt.Errorf(i18n.T("failed to update annotation title: %w", "更新注解标题失败: %w"), err)
 	}
 
 	sumDBPath := filepath.Join(cliHome, "conversation_summaries.db")
 	db, err := openReadWrite(sumDBPath)
 	if err != nil {
-		return fmt.Errorf("打开索引库失败: %w", err)
+		return fmt.Errorf(i18n.T("failed to open index db: %w", "打开索引库失败: %w"), err)
 	}
 	defer db.Close()
 
@@ -92,7 +94,7 @@ func RenameConversation(cliHome, id, newTitle string) error {
 
 	var rawSummary []byte
 	if err := tx.QueryRow(`SELECT raw_summary FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&rawSummary); err != nil {
-		return fmt.Errorf("未找到会话 %s: %w", id, err)
+		return fmt.Errorf(i18n.T("session %s not found: %w", "未找到会话 %s: %w"), id, err)
 	}
 
 	newRaw := rawSummary

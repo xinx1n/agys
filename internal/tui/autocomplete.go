@@ -1,12 +1,12 @@
 package tui
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 	"unicode"
 
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/xinx1n/agys/internal/model"
 
 	"github.com/charmbracelet/lipgloss"
@@ -94,7 +94,7 @@ func (m *Model) refreshSuggestions() {
 				items = append(items, suggestItem{
 					Insert: "#" + tc.Tag,
 					Label:  "#" + tc.Tag,
-					Detail: fmt.Sprintf("%d 条", tc.Count),
+					Detail: i18n.Tf("%d", "%d 条", tc.Count),
 				})
 			}
 		}
@@ -148,7 +148,7 @@ func (m *Model) refreshSuggestions() {
 			items = append(items, suggestItem{
 				Insert: "sec:" + model.SectionUnassigned,
 				Label:  "sec:" + model.SectionUnassigned,
-				Detail: "未分类",
+				Detail: i18n.T("Unassigned", "未分类"),
 			})
 		}
 	}
@@ -210,21 +210,21 @@ func (m Model) renderSuggestBox() (string, int) {
 	var title, emptyMsg string
 	switch m.suggestKind {
 	case suggestTag:
-		title = "补全标签"
-		emptyMsg = "暂无可用标签（选中会话按 t 添加）"
+		title = i18n.T("Tag Suggestions", "补全标签")
+		emptyMsg = i18n.T("No tags yet (press t on a session to add)", "暂无可用标签（选中会话按 t 添加）")
 	case suggestPath:
-		title = "补全项目路径"
-		emptyMsg = "没有匹配的项目路径"
+		title = i18n.T("Path Suggestions", "补全项目路径")
+		emptyMsg = i18n.T("No matching project paths", "没有匹配的项目路径")
 	case suggestSection:
-		title = "补全分区"
-		emptyMsg = "没有匹配的分区"
+		title = i18n.T("Section Suggestions", "补全分区")
+		emptyMsg = i18n.T("No matching sections", "没有匹配的分区")
 	}
 
 	boxW := max(24, m.width-2)
 	innerW := max(16, boxW-4)
 
 	var lines []string
-	hint := "↑/↓ 选择 · Tab/Enter 补全 · Esc 退出"
+	hint := i18n.T("↑/↓ Select · Tab/Enter Complete · Esc Exit", "↑/↓ 选择 · Tab/Enter 补全 · Esc 退出")
 	headerLeft := m.theme.SectionHeader.Render(title)
 	headerRight := m.theme.MutedText.Render(hint)
 	gap := max(1, innerW-lipgloss.Width(headerLeft)-lipgloss.Width(headerRight))

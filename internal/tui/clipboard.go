@@ -2,16 +2,19 @@ package tui
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 // CopyToClipboard copies text using pbcopy on macOS, falling back to OSC 52.
 func CopyToClipboard(text string) error {
 	if text == "" {
-		return fmt.Errorf("空内容，无法复制")
+		return errors.New(i18n.T("empty content, nothing to copy", "空内容，无法复制"))
 	}
 	if _, err := exec.LookPath("pbcopy"); err == nil {
 		cmd := exec.Command("pbcopy")

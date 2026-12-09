@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 type dirCandidate struct {
@@ -67,9 +68,9 @@ func completeFilesystemDirs(rawInput string) ([]dirCandidate, string) {
 		}
 
 		if prefix == "" || strings.HasPrefix(strings.ToLower(name), lowPrefix) {
-			prefixMatches = append(prefixMatches, dirCandidate{Path: full, Source: "磁盘目录"})
+			prefixMatches = append(prefixMatches, dirCandidate{Path: full, Source: i18n.T("On Disk", "磁盘目录")})
 		} else if strings.Contains(strings.ToLower(name), lowPrefix) {
-			substrMatches = append(substrMatches, dirCandidate{Path: full, Source: "磁盘目录"})
+			substrMatches = append(substrMatches, dirCandidate{Path: full, Source: i18n.T("On Disk", "磁盘目录")})
 		}
 	}
 
@@ -208,7 +209,7 @@ func discoverNearbyDirs(missingDir string, limit int) []dirCandidate {
 	}
 	out := make([]dirCandidate, 0, min(limit, len(candidates)))
 	for i := 0; i < len(candidates) && i < limit; i++ {
-		out = append(out, dirCandidate{Path: candidates[i].path, Source: "附近目录"})
+		out = append(out, dirCandidate{Path: candidates[i].path, Source: i18n.T("Nearby", "附近目录")})
 	}
 	return out
 }
@@ -266,7 +267,7 @@ func buildDirCandidates(rawInput, originalDir string, knownDirs []string) ([]dir
 		if q == "" ||
 			strings.Contains(strings.ToLower(d), q) ||
 			strings.Contains(strings.ToLower(config.ContractHome(d)), q) {
-			add(dirCandidate{Path: d, Source: "已有项目"})
+			add(dirCandidate{Path: d, Source: i18n.T("Project", "已有项目")})
 		}
 	}
 

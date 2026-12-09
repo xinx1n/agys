@@ -1,11 +1,14 @@
 package agy
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
+
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 // ResumeArgs builds argv for launching agy --resume.
@@ -21,12 +24,12 @@ func ResumeArgs(id, addDir string) []string {
 func ExecResume(id, workDir, addDir string) error {
 	agyBin, err := exec.LookPath("agy")
 	if err != nil {
-		return fmt.Errorf("未找到 agy 命令: %w", err)
+		return fmt.Errorf(i18n.T("agy command not found: %w", "未找到 agy 命令: %w"), err)
 	}
 	if workDir != "" {
 		if info, err := os.Stat(workDir); err == nil && info.IsDir() {
 			if err := os.Chdir(workDir); err != nil {
-				return fmt.Errorf("切换目录失败 (%s): %w", workDir, err)
+				return fmt.Errorf(i18n.T("failed to chdir (%s): %w", "切换目录失败 (%s): %w"), workDir, err)
 			}
 		}
 	}
@@ -51,10 +54,10 @@ func RunClean(id string) (string, error) {
 // OpenDirectory opens target directory in Finder (default on macOS) or a custom command.
 func OpenDirectory(dir, customCmd string) error {
 	if strings.TrimSpace(dir) == "" {
-		return fmt.Errorf("目录为空")
+		return errors.New(i18n.T("directory is empty", "目录为空"))
 	}
 	if _, err := os.Stat(dir); err != nil {
-		return fmt.Errorf("目录不存在: %s", dir)
+		return fmt.Errorf(i18n.T("directory does not exist: %s", "目录不存在: %s"), dir)
 	}
 	if strings.TrimSpace(customCmd) != "" {
 		parts := strings.Fields(customCmd)

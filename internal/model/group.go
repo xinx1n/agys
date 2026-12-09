@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 // ProjectGroup aggregates sessions sharing the same EffectiveDir.
@@ -66,7 +67,7 @@ func BuildProjectGroups(sessions []Session, sortField SortField, sortAsc ...bool
 		key := s.EffectiveDir
 		grp, exists := byKey[key]
 		if !exists {
-			name := "(无项目目录)"
+			name := i18n.T("(No workspace)", "(无项目目录)")
 			parent := ""
 			if key != "" {
 				clean := filepath.Clean(key)

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 func TestCompleteFilesystemDirs(t *testing.T) {
@@ -54,7 +56,7 @@ func TestDiscoverNearbyDirsForRenamedProject(t *testing.T) {
 	if cands[0].Path != renamed {
 		t.Fatalf("expected renamed path %q as top candidate, got %+v", renamed, cands)
 	}
-	if cands[0].Source != "附近目录" {
+	if cands[0].Source != i18n.T("Nearby", "附近目录") {
 		t.Fatalf("expected source '附近目录', got %q", cands[0].Source)
 	}
 }

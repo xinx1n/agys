@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/xinx1n/agys/internal/i18n"
 )
 
 // FTSHit represents a full-text match from conversations_fts with a centered excerpt.
@@ -133,10 +135,10 @@ func pickBestSnippet(term, title, ws, userBody, agentBody string) (string, strin
 		name string
 		text string
 	}{
-		{"用户消息", userBody},
-		{"助手回复", agentBody},
-		{"标题", title},
-		{"目录", ws},
+		{i18n.T("User", "用户消息"), userBody},
+		{i18n.T("Assistant", "助手回复"), agentBody},
+		{i18n.T("Title", "标题"), title},
+		{i18n.T("Dir", "目录"), ws},
 	}
 	lowerTerm := strings.ToLower(term)
 	for _, c := range candidates {
@@ -147,7 +149,7 @@ func pickBestSnippet(term, title, ws, userBody, agentBody string) (string, strin
 			return c.name, extractRuneWindow(c.text, idx, len(term), 55, 85)
 		}
 	}
-	return "正文", cleanExcerpt(userBody, 140)
+	return i18n.T("Body", "正文"), cleanExcerpt(userBody, 140)
 }
 
 func extractRuneWindow(text string, byteIdx, matchByteLen, beforeRunes, afterRunes int) string {

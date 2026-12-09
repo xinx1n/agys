@@ -11,6 +11,7 @@ import (
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/xinx1n/agys/internal/model"
 	"github.com/xinx1n/agys/internal/store"
 	"github.com/xinx1n/agys/internal/tui"
@@ -49,7 +50,24 @@ func resolveVersionInfo() (ver, rev, built string) {
 	return ver, rev, built
 }
 
+func peekLangFlag(args []string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			break
+		}
+		if strings.HasPrefix(a, "--lang=") {
+			return strings.TrimPrefix(a, "--lang=")
+		}
+		if a == "--lang" && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
 func main() {
+	i18n.Init(peekLangFlag(os.Args[1:]), config.PeekLanguage())
 	if err := newRootCmd().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -61,22 +79,24 @@ func newRootCmd() *cobra.Command {
 		flagAll     bool
 		flagSection string
 		flagDirFile string
+		flagLang    string
 	)
 
 	ver, _, _ := resolveVersionInfo()
 	root := &cobra.Command{
 		Use:     "agys",
 		Version: ver,
-		Short:   "Antigravity CLI (agy) 终端会话管理器",
-		Long:    "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。",
+		Short:   i18n.T("Terminal session manager for Antigravity CLI (agy)", "Antigravity CLI (agy) 终端会话管理器"),
+		Long:    i18n.T("agys — Terminal TUI & CLI to search, organize, relocate, and resume agy CLI sessions.", "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTUI(flagAll, flagSection, flagDirFile)
 		},
 	}
 
-	root.Flags().BoolVar(&flagAll, "all", false, "同时显示 Antigravity App 会话")
-	root.Flags().StringVarP(&flagSection, "section", "s", "", "初始选中的分区 ID")
-	root.Flags().StringVar(&flagDirFile, "dir-file", "", "退出恢复会话前将目标目录写入该文件（供 shell wrapper 使用）")
+	root.PersistentFlags().StringVar(&flagLang, "lang", "", i18n.T("Language override: auto|en|zh", "界面与输出语言: auto|en|zh"))
+	root.Flags().BoolVar(&flagAll, "all", false, i18n.T("Include Antigravity App sessions", "同时显示 Antigravity App 会话"))
+	root.Flags().StringVarP(&flagSection, "section", "s", "", i18n.T("Initial section ID", "初始选中的分区 ID"))
+	root.Flags().StringVar(&flagDirFile, "dir-file", "", i18n.T("Write target dir to file before resuming (for shell wrapper)", "退出恢复会话前将目标目录写入该文件（供 shell wrapper 使用）"))
 
 	root.AddCommand(
 		newListCmd(),
@@ -95,7 +115,7 @@ func newRootCmd() *cobra.Command {
 func newVersionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
-		Short: "显示版本与构建信息",
+		Short: i18n.T("Show version and build info", "显示版本与构建信息"),
 		Run: func(cmd *cobra.Command, args []string) {
 			ver, rev, built := resolveVersionInfo()
 			fmt.Printf("agys %s (commit: %s, built: %s)\n", ver, rev, built)
@@ -108,6 +128,7 @@ func loadAppContext() (*config.Config, string, *store.Store, error) {
 	if err != nil {
 		return nil, "", nil, err
 	}
+	i18n.Init(peekLangFlag(os.Args[1:]), cfg.Language)
 	cfgDir, err := config.ConfigDir()
 	if err != nil {
 		return nil, "", nil, err
@@ -191,7 +212,7 @@ func newListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
-		Short:   "非交互列出并筛选会话",
+		Short:   i18n.T("List and filter sessions non-interactively", "非交互列出并筛选会话"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
 			if err != nil {
@@ -252,14 +273,14 @@ func newListCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&flagJSON, "json", false, "以 JSON 格式输出")
-	cmd.Flags().StringVarP(&flagSec, "section", "s", "", "按分区 ID 筛选")
-	cmd.Flags().StringSliceVar(&flagTags, "tag", nil, "按标签筛选（可多次指定）")
-	cmd.Flags().StringVarP(&flagQuery, "query", "q", "", "搜索关键字或行内筛选语法")
-	cmd.Flags().BoolVar(&flagAll, "all", false, "包含 App 会话")
-	cmd.Flags().StringVar(&flagSort, "sort", "modified", "排序方式: modified|user|size|steps")
-	cmd.Flags().BoolVar(&flagAsc, "asc", false, "升序排列（默认降序）")
-	cmd.Flags().IntVar(&flagLimit, "limit", 0, "最多显示条数")
+	cmd.Flags().BoolVar(&flagJSON, "json", false, i18n.T("Output as JSON", "以 JSON 格式输出"))
+	cmd.Flags().StringVarP(&flagSec, "section", "s", "", i18n.T("Filter by section ID", "按分区 ID 筛选"))
+	cmd.Flags().StringSliceVar(&flagTags, "tag", nil, i18n.T("Filter by tag (repeatable)", "按标签筛选（可多次指定）"))
+	cmd.Flags().StringVarP(&flagQuery, "query", "q", "", i18n.T("Search query or inline syntax", "搜索关键字或行内筛选语法"))
+	cmd.Flags().BoolVar(&flagAll, "all", false, i18n.T("Include App sessions", "包含 App 会话"))
+	cmd.Flags().StringVar(&flagSort, "sort", "modified", i18n.T("Sort field: modified|user|size|steps", "排序方式: modified|user|size|steps"))
+	cmd.Flags().BoolVar(&flagAsc, "asc", false, i18n.T("Sort ascending (default descending)", "升序排列（默认降序）"))
+	cmd.Flags().IntVar(&flagLimit, "limit", 0, i18n.T("Max items to display", "最多显示条数"))
 	return cmd
 }
 
@@ -271,7 +292,7 @@ func newSearchCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "search <query>",
-		Short: "全文检索对话正文与元数据 (FTS5)",
+		Short: i18n.T("Full-text search conversation content & metadata (FTS5)", "全文检索对话正文与元数据 (FTS5)"),
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
@@ -325,23 +346,23 @@ func newSearchCmd() *cobra.Command {
 			}
 
 			if len(matched) == 0 {
-				fmt.Println("未找到匹配的对话内容。")
+				fmt.Println(i18n.T("No matching conversation content found.", "未找到匹配的对话内容。"))
 				return nil
 			}
 			for _, s := range matched {
 				h := hits[s.Raw.ID]
 				fmt.Printf("%s  [%s]  %s\n", s.ShortID(), s.SectionName, s.DisplayTitle)
 				if s.EffectiveDir != "" {
-					fmt.Printf("  目录: %s\n", config.ContractHome(s.EffectiveDir))
+					fmt.Printf(i18n.T("  Dir: %s\n", "  目录: %s\n"), config.ContractHome(s.EffectiveDir))
 				}
-				fmt.Printf("  命中(%s): %s\n\n", h.Field, h.Snippet)
+				fmt.Printf(i18n.T("  Hit(%s): %s\n\n", "  命中(%s): %s\n\n"), h.Field, h.Snippet)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&flagJSON, "json", false, "以 JSON 格式输出")
-	cmd.Flags().IntVar(&flagLimit, "limit", 50, "最大返回条数")
-	cmd.Flags().BoolVar(&flagAll, "all", false, "包含 App 会话")
+	cmd.Flags().BoolVar(&flagJSON, "json", false, i18n.T("Output as JSON", "以 JSON 格式输出"))
+	cmd.Flags().IntVar(&flagLimit, "limit", 50, i18n.T("Max results to return", "最大返回条数"))
+	cmd.Flags().BoolVar(&flagAll, "all", false, i18n.T("Include App sessions", "包含 App 会话"))
 	return cmd
 }
 
@@ -349,7 +370,7 @@ func newPathCmd() *cobra.Command {
 	var flagCopy bool
 	cmd := &cobra.Command{
 		Use:   "path <id-prefix>",
-		Short: "输出或复制指定会话的项目目录",
+		Short: i18n.T("Print or copy the project directory of a session", "输出或复制指定会话的项目目录"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
@@ -369,7 +390,7 @@ func newPathCmd() *cobra.Command {
 			for _, s := range sessions {
 				if strings.HasPrefix(strings.ToLower(s.Raw.ID), prefix) {
 					if s.EffectiveDir == "" {
-						return fmt.Errorf("会话 %s 没有关联目录", s.ShortID())
+						return fmt.Errorf(i18n.T("session %s has no workspace directory", "会话 %s 没有关联目录"), s.ShortID())
 					}
 					if flagCopy {
 						if err := tui.CopyToClipboard(s.EffectiveDir); err != nil {
@@ -380,17 +401,17 @@ func newPathCmd() *cobra.Command {
 					return nil
 				}
 			}
-			return fmt.Errorf("未找到匹配的会话 ID: %s", args[0])
+			return fmt.Errorf(i18n.T("no matching session ID: %s", "未找到匹配的会话 ID: %s"), args[0])
 		},
 	}
-	cmd.Flags().BoolVar(&flagCopy, "copy", false, "同时复制到剪贴板")
+	cmd.Flags().BoolVar(&flagCopy, "copy", false, i18n.T("Also copy to clipboard", "同时复制到剪贴板"))
 	return cmd
 }
 
 func newRenameCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename <id-prefix> <new-title>",
-		Short: "重命名 CLI 对话标题（同步写入 agy 原生存储）",
+		Short: i18n.T("Rename a CLI conversation (writes to native agy storage)", "重命名 CLI 对话标题（同步写入 agy 原生存储）"),
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
@@ -406,7 +427,7 @@ func newRenameCmd() *cobra.Command {
 				return err
 			}
 			_ = st.SetAlias(id, "")
-			fmt.Printf("✓ 已重命名会话 %s -> %s\n", id[:min(8, len(id))], args[1])
+			fmt.Printf(i18n.T("✓ Renamed session %s -> %s\n", "✓ 已重命名会话 %s -> %s\n"), id[:min(8, len(id))], args[1])
 			return nil
 		},
 	}
@@ -415,12 +436,12 @@ func newRenameCmd() *cobra.Command {
 func newTagCmd() *cobra.Command {
 	tagCmd := &cobra.Command{
 		Use:   "tag",
-		Short: "管理会话标签",
+		Short: i18n.T("Manage session tags", "管理会话标签"),
 	}
 
 	tagCmd.AddCommand(&cobra.Command{
 		Use:   "ls",
-		Short: "列出所有已使用标签",
+		Short: i18n.T("List all tags in use", "列出所有已使用标签"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, _, st, err := loadAppContext()
 			if err != nil {
@@ -440,7 +461,7 @@ func newTagCmd() *cobra.Command {
 
 	tagCmd.AddCommand(&cobra.Command{
 		Use:   "add <id-prefix> <tag>",
-		Short: "为会话添加标签",
+		Short: i18n.T("Add a tag to a session", "为会话添加标签"),
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
@@ -458,7 +479,7 @@ func newTagCmd() *cobra.Command {
 
 	tagCmd.AddCommand(&cobra.Command{
 		Use:   "rm <id-prefix> <tag>",
-		Short: "从会话移除标签",
+		Short: i18n.T("Remove a tag from a session", "从会话移除标签"),
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
@@ -481,12 +502,12 @@ func newSectionCmd() *cobra.Command {
 	secCmd := &cobra.Command{
 		Use:     "section",
 		Aliases: []string{"sections"},
-		Short:   "管理分区（列出 / 新建 / 删除）",
+		Short:   i18n.T("Manage sections (list / add / remove)", "管理分区（列出 / 新建 / 删除）"),
 	}
 
 	secCmd.AddCommand(&cobra.Command{
 		Use:   "ls",
-		Short: "列出所有已配置分区",
+		Short: i18n.T("List all configured sections", "列出所有已配置分区"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
 			if err != nil {
@@ -507,7 +528,7 @@ func newSectionCmd() *cobra.Command {
 	)
 	addCmd := &cobra.Command{
 		Use:   "add <name>",
-		Short: "新建分区",
+		Short: i18n.T("Create a new section", "新建分区"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, st, err := loadAppContext()
@@ -524,18 +545,18 @@ func newSectionCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("✓ 已新建分区: %s (%s, %s)\n", created.Name, created.ID, created.Color)
+			fmt.Printf(i18n.T("✓ Created section: %s (%s, %s)\n", "✓ 已新建分区: %s (%s, %s)\n"), created.Name, created.ID, created.Color)
 			return nil
 		},
 	}
-	addCmd.Flags().StringVar(&flagID, "id", "", "分区 ID（留空自动生成）")
-	addCmd.Flags().StringVar(&flagColor, "color", "", "颜色十六进制值（如 #A78BFA）")
-	addCmd.Flags().StringSliceVar(&flagPaths, "path", nil, "自动匹配目录 Glob 规则（可多次指定）")
+	addCmd.Flags().StringVar(&flagID, "id", "", i18n.T("Section ID (auto-generated if empty)", "分区 ID（留空自动生成）"))
+	addCmd.Flags().StringVar(&flagColor, "color", "", i18n.T("Hex color (e.g. #A78BFA)", "颜色十六进制值（如 #A78BFA）"))
+	addCmd.Flags().StringSliceVar(&flagPaths, "path", nil, i18n.T("Directory glob rules (repeatable)", "自动匹配目录 Glob 规则（可多次指定）"))
 	secCmd.AddCommand(addCmd)
 
 	secCmd.AddCommand(&cobra.Command{
 		Use:   "rm <id>",
-		Short: "删除分区",
+		Short: i18n.T("Remove a section", "删除分区"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, st, err := loadAppContext()
@@ -546,7 +567,7 @@ func newSectionCmd() *cobra.Command {
 			if err := cfg.DeleteSection(cfgPath, args[0]); err != nil {
 				return err
 			}
-			fmt.Printf("✓ 已删除分区: %s\n", args[0])
+			fmt.Printf(i18n.T("✓ Removed section: %s\n", "✓ 已删除分区: %s\n"), args[0])
 			return nil
 		},
 	})
@@ -557,12 +578,12 @@ func newSectionCmd() *cobra.Command {
 func newConfigCmd() *cobra.Command {
 	cfgCmd := &cobra.Command{
 		Use:   "config",
-		Short: "查看或初始化 agys 配置与 shell wrapper",
+		Short: i18n.T("Inspect or initialize agys config and shell wrapper", "查看或初始化 agys 配置与 shell wrapper"),
 	}
 
 	cfgCmd.AddCommand(&cobra.Command{
 		Use:   "path",
-		Short: "显示配置与元数据文件路径",
+		Short: i18n.T("Show config and metadata file paths", "显示配置与元数据文件路径"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, cfgPath, st, err := loadAppContext()
 			if err != nil {
@@ -578,21 +599,21 @@ func newConfigCmd() *cobra.Command {
 
 	cfgCmd.AddCommand(&cobra.Command{
 		Use:   "init",
-		Short: "确保默认 config.toml 与 meta.db 已创建",
+		Short: i18n.T("Ensure default config.toml and meta.db exist", "确保默认 config.toml 与 meta.db 已创建"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, cfgPath, st, err := loadAppContext()
 			if err != nil {
 				return err
 			}
 			st.Close()
-			fmt.Println("已就绪:", cfgPath)
+			fmt.Println(i18n.T("Ready:", "已就绪:"), cfgPath)
 			return nil
 		},
 	})
 
 	cfgCmd.AddCommand(&cobra.Command{
 		Use:   "shell-init",
-		Short: "输出 zsh wrapper 函数（退出 agy 后父终端留在目标项目目录）",
+		Short: i18n.T("Print zsh wrapper function (cd parent shell on exit)", "输出 zsh wrapper 函数（退出 agy 后父终端留在目标项目目录）"),
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Print(`# Add to ~/.zshrc: eval "$(agys config shell-init)"
 agys() {
@@ -616,7 +637,7 @@ func newRollbackCmd() *cobra.Command {
 	var flagLatest bool
 	cmd := &cobra.Command{
 		Use:   "rollback [backup-id]",
-		Short: "列出或回滚原地迁移目录前的自动备份",
+		Short: i18n.T("List or restore backups created before directory relocation", "列出或回滚原地迁移目录前的自动备份"),
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfgDir, err := config.ConfigDir()
@@ -630,11 +651,11 @@ func newRollbackCmd() *cobra.Command {
 			}
 			if len(args) == 0 && !flagLatest {
 				if len(backups) == 0 {
-					fmt.Println("暂无目录迁移备份记录。")
+					fmt.Println(i18n.T("No directory relocation backups found.", "暂无目录迁移备份记录。"))
 					return nil
 				}
 				for _, b := range backups {
-					fmt.Printf("%-26s  %s  %d条  %s -> %s\n",
+					fmt.Printf(i18n.T("%-26s  %s  %d sessions  %s -> %s\n", "%-26s  %s  %d条  %s -> %s\n"),
 						b.BackupID,
 						b.CreatedAt.Local().Format("2006-01-02 15:04:05"),
 						len(b.SessionIDs),
@@ -647,7 +668,7 @@ func newRollbackCmd() *cobra.Command {
 			targetID := ""
 			if flagLatest {
 				if len(backups) == 0 {
-					return fmt.Errorf("暂无可回滚的备份")
+					return fmt.Errorf("%s", i18n.T("no backups available to restore", "暂无可回滚的备份"))
 				}
 				targetID = backups[0].BackupID
 			} else {
@@ -657,11 +678,11 @@ func newRollbackCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("✓ 已回滚备份 %s (%d 条会话恢复至 %s)\n", m.BackupID, len(m.SessionIDs), config.ContractHome(m.OldDir))
+			fmt.Printf(i18n.T("✓ Restored backup %s (%d sessions reverted to %s)\n", "✓ 已回滚备份 %s (%d 条会话恢复至 %s)\n"), m.BackupID, len(m.SessionIDs), config.ContractHome(m.OldDir))
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&flagLatest, "latest", false, "回滚最近一次备份")
+	cmd.Flags().BoolVar(&flagLatest, "latest", false, i18n.T("Restore the most recent backup", "回滚最近一次备份"))
 	return cmd
 }
 
@@ -676,7 +697,7 @@ func resolveSessionID(cfg *config.Config, prefix string) (string, error) {
 			return r.ID, nil
 		}
 	}
-	return "", fmt.Errorf("未找到匹配的会话 ID: %s", prefix)
+	return "", fmt.Errorf(i18n.T("no matching session ID: %s", "未找到匹配的会话 ID: %s"), prefix)
 }
 
 func printSessionsJSON(sessions []model.Session) error {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/xinx1n/agys/internal/store"
 )
 
@@ -68,7 +69,7 @@ func TestBuildProjectGroups(t *testing.T) {
 		t.Fatalf("unexpected project-a group: %+v", groups[1])
 	}
 	// Empty dir group comes last unless pinned
-	if groups[2].Key != "" || groups[2].Name != "(无项目目录)" {
+	if groups[2].Key != "" || groups[2].Name != i18n.T("(No workspace)", "(无项目目录)") {
 		t.Fatalf("expected empty dir group last, got %+v", groups[2])
 	}
 }

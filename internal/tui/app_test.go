@@ -12,6 +12,7 @@ import (
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
+	"github.com/xinx1n/agys/internal/i18n"
 	"github.com/xinx1n/agys/internal/model"
 	"github.com/xinx1n/agys/internal/store"
 
@@ -20,6 +21,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	_ "modernc.org/sqlite"
 )
+
+func TestMain(m *testing.M) {
+	i18n.Set(i18n.LangZH)
+	os.Exit(m.Run())
+}
 
 func TestTUIRenderAndModalsSmoke(t *testing.T) {
 	cfgDir := t.TempDir()
@@ -1213,5 +1219,91 @@ func TestSortModalAndPersistence(t *testing.T) {
 	}
 	if m2.filter.Sort != model.SortSteps || !m2.filter.SortAsc {
 		t.Fatalf("expected persisted sort (SortSteps, Asc=true), got sort=%v asc=%v", m2.filter.Sort, m2.filter.SortAsc)
+	}
+}
+
+func TestI18nEnglishRendering(t *testing.T) {
+	prev := i18n.Current()
+	i18n.Set(i18n.LangEN)
+	t.Cleanup(func() { i18n.Set(prev) })
+
+	cfg := config.DefaultConfig()
+	if cfg.Sections[0].Name != "Work" {
+		t.Fatalf("expected English default section 'Work', got %q", cfg.Sections[0].Name)
+	}
+
+	now := time.Now()
+	sessions := model.BuildSessions([]agy.RawSession{
+		{
+			ID:             "11111111-1111-4000-8000-000000000001",
+			Title:          "Refactor payment webhook",
+			WorkspacePaths: []string{"/Users/demo/work/api"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      42,
+			DiskSizeBytes:  2048,
+		},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	m := Model{
+		cfg:         cfg,
+		theme:       DefaultTheme(),
+		width:       120,
+		height:      36,
+		showPreview: true,
+		collapsed:   make(map[string]bool),
+		excerpts:    make(map[string]string),
+		searchInput: textinput.New(),
+		filter:      model.FilterState{GroupByProject: true},
+		allSessions: sessions,
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+	m.cursor = 1
+
+	view := m.View()
+	for _, want := range []string{"All", "Projects", "Session Details", "v hide", "x maint", "help"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected English main view to contain %q, got:\n%s", want, view)
+		}
+	}
+
+	// Help modal in English must fit and never truncate
+	for _, w := range []int{120, 96, 76} {
+		m.width = w
+		help := m.renderHelpModal()
+		for _, want := range []string{"agys Cheatsheet", "Navigation & Views", "Session Actions", "Inline Search Syntax"} {
+			if !strings.Contains(help, want) {
+				t.Fatalf("width=%d: expected English help modal to contain %q", w, want)
+			}
+		}
+		if gotW := lipgloss.Width(help); gotW > w {
+			t.Fatalf("width=%d: English help modal width %d exceeds terminal width", w, gotW)
+		}
+		if strings.Contains(help, "...") || strings.Contains(help, "…") {
+			t.Fatalf("width=%d: English help modal truncated:\n%s", w, help)
+		}
+	}
+
+	m.width = 120
+	if sv := m.renderSortModal(); !strings.Contains(sv, "Sort Order") || !strings.Contains(sv, "Sort Field") {
+		t.Fatalf("unexpected English sort modal:\n%s", sv)
+	}
+	if fv := m.renderFilterModal(); !strings.Contains(fv, "Advanced Filters") || !strings.Contains(fv, "Pinned only") {
+		t.Fatalf("unexpected English filter modal:\n%s", fv)
+	}
+	(&m).openSectionModal()
+	if secv, _, _ := m.renderSectionModal(); !strings.Contains(secv, "Assign & Manage Sections") {
+		t.Fatalf("unexpected English section modal:\n%s", secv)
+	}
+	(&m).openDirModal()
+	if dv, _ := m.renderDirModal(); !strings.Contains(dv, "Relocate Directory") {
+		t.Fatalf("unexpected English dir modal:\n%s", dv)
+	}
+	(&m).openInputModal(inputAlias)
+	if iv, _, _ := m.renderInputModal(); !strings.Contains(iv, "Rename Conversation") {
+		t.Fatalf("unexpected English input modal:\n%s", iv)
 	}
 }
