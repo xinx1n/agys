@@ -1,5 +1,6 @@
-# Compiled binaries
+# Compiled binaries & release artifacts
 /agys
+/dist/
 *.test
 *.out
 coverage.out
