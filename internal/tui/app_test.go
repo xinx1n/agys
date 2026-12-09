@@ -914,9 +914,18 @@ func TestSectionModalCreateAndDelete(t *testing.T) {
 	m.filtered = m.allSessions
 	(&m).rebuildEntries()
 
-	// Open 'g' modal and enter "+ 新建分区..."
+	// Open 'g' modal on session row -> verify all three category headers and spacing
+	m.cursor = 1 // session row
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
 	m = updated.(Model)
+	secView, _, _ := m.renderSectionModal()
+	for _, want := range []string{"仅调整当前会话", "按目录自动归类", "管理分区"} {
+		if !strings.Contains(secView, want) {
+			t.Fatalf("expected section modal to contain category header %q, got:\n%s", want, secView)
+		}
+	}
+
+	// Enter "+ 新建分区..."
 	for i, opt := range m.sectionModal.Options {
 		if opt.Kind == secActCreate {
 			m.sectionModal.Cursor = i

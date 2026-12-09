@@ -214,6 +214,7 @@ type sectionAction struct {
 	Kind  sectionActionKind
 	Label string
 	SecID string
+	Color string
 }
 
 type sectionModalState struct {
@@ -251,28 +252,29 @@ func (m *Model) openSectionModal() {
 		for _, sec := range m.cfg.Sections {
 			opts = append(opts, sectionAction{
 				Kind:  secActAssign,
-				Label: fmt.Sprintf("仅此会话归入 [%s] (%s)", sec.Name, sec.ID),
+				Label: fmt.Sprintf("%s (%s)", sec.Name, sec.ID),
 				SecID: sec.ID,
+				Color: sec.Color,
 			})
 		}
 		opts = append(opts, sectionAction{
 			Kind:  secActAssign,
-			Label: "仅此会话设为 [未分类]",
+			Label: "未分类",
 			SecID: model.SectionUnassigned,
 		})
 		opts = append(opts, sectionAction{
 			Kind:  secActAssign,
-			Label: "清除手动覆盖（恢复按目录规则自动匹配）",
+			Label: "↺ 清除手动覆盖（恢复目录规则自动匹配）",
 			SecID: "",
 		})
 	}
 	if dir != "" {
-		contracted := config.ContractHome(dir)
 		for _, sec := range m.cfg.Sections {
 			opts = append(opts, sectionAction{
 				Kind:  secActAddRule,
-				Label: fmt.Sprintf("将目录 %s/** 加入 [%s] 规则", truncateWidth(contracted, 28), sec.Name),
+				Label: fmt.Sprintf("加入 [%s] 目录规则", sec.Name),
 				SecID: sec.ID,
+				Color: sec.Color,
 			})
 		}
 	}
@@ -653,14 +655,46 @@ func (m Model) renderSectionModal() (string, int, int) {
 		var sb strings.Builder
 		sb.WriteString(m.theme.SectionHeader.Render("调整与管理分区") + "\n")
 		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
+		prevGroup := ""
 		for i, opt := range m.sectionModal.Options {
+			grp := "manage"
+			switch opt.Kind {
+			case secActAssign:
+				grp = "assign"
+			case secActAddRule:
+				grp = "rule"
+			}
+			if grp != prevGroup {
+				if prevGroup != "" {
+					sb.WriteString("\n")
+				}
+				switch grp {
+				case "assign":
+					sb.WriteString(m.theme.MutedText.Render("仅调整当前会话") + "\n")
+				case "rule":
+					ruleDir := truncateWidth(config.ContractHome(m.sectionModal.Dir)+"/**", max(16, w-24))
+					sb.WriteString(m.theme.MutedText.Render("按目录自动归类 · "+ruleDir) + "\n")
+				case "manage":
+					sb.WriteString(m.theme.MutedText.Render("管理分区") + "\n")
+				}
+				prevGroup = grp
+			}
+
 			focused := i == m.sectionModal.Cursor
 			rail := "  "
 			if focused {
 				rail = m.theme.AccentRail.Render("┃") + " "
-				sb.WriteString(rail + m.theme.TitleSelected.Render(opt.Label) + "\n")
+			}
+			icon := ""
+			if opt.Color != "" {
+				icon = lipgloss.NewStyle().Foreground(lipgloss.Color(opt.Color)).Render("●") + " "
+			} else if opt.Kind == secActAssign && opt.SecID == model.SectionUnassigned {
+				icon = m.theme.MutedText.Render("○") + " "
+			}
+			if focused {
+				sb.WriteString(rail + icon + m.theme.TitleSelected.Render(opt.Label) + "\n")
 			} else {
-				sb.WriteString(rail + m.theme.Title.Render(opt.Label) + "\n")
+				sb.WriteString(rail + icon + m.theme.Title.Render(opt.Label) + "\n")
 			}
 		}
 		sb.WriteString("\n" + m.theme.MutedText.Render("↑/↓ 选择 · Enter 确认 · Esc 取消"))
