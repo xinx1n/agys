@@ -788,7 +788,7 @@ func TestDirModalRelocateAndBatchUI(t *testing.T) {
 	m.filtered = m.allSessions
 	(&m).rebuildEntries()
 
-	// 1. On session without override: Mode 1 should show [1] 原地迁移, [2] 逻辑映射, NO [3], NO Handoff
+	// 1. On session without override: Mode 1 should show [1] 原地迁移目录, [2] 仅逻辑映射, NO [3], NO Handoff
 	(&m).openDirModal()
 	m.dirModal.Mode = 1
 	m.dirModal.ChosenDir = "/tmp"
@@ -798,6 +798,12 @@ func TestDirModalRelocateAndBatchUI(t *testing.T) {
 	}
 	if strings.Contains(v1, "清除逻辑映射") || strings.Contains(v1, "Handoff") {
 		t.Fatalf("expected no clear-override (when unset) and no Handoff, got:\n%s", v1)
+	}
+	// Every line in Mode 1 must fit within modal width (no ugly orphan wraps like "fork)")
+	for _, line := range strings.Split(v1, "\n") {
+		if strings.TrimSpace(line) == "fork)" {
+			t.Fatalf("found orphan wrapped line 'fork)' in:\n%s", v1)
+		}
 	}
 
 	// 2. When HasOverride is true, [3] 清除逻辑映射 appears
@@ -818,6 +824,22 @@ func TestDirModalRelocateAndBatchUI(t *testing.T) {
 	vBatch, _ := m.renderDirModal()
 	if !strings.Contains(vBatch, "批量原地迁移目录") {
 		t.Fatalf("expected batch relocate option, got:\n%s", vBatch)
+	}
+
+	// 4. Tab completion inside d modal drills into subdirectories on disk
+	fsRoot := t.TempDir()
+	sub := filepath.Join(fsRoot, "target-proj")
+	_ = os.MkdirAll(sub, 0o755)
+
+	m.activeModal = modalNone
+	(&m).openDirModal()
+	m.dirModal.Input.SetValue(fsRoot + "/tar")
+	m.dirModal.Input.SetCursor(len([]rune(m.dirModal.Input.Value())))
+	(&m).refreshDirCandidates()
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	if !strings.HasSuffix(m.dirModal.Input.Value(), "target-proj/") {
+		t.Fatalf("expected Tab to complete to target-proj/, got %q", m.dirModal.Input.Value())
 	}
 }
 

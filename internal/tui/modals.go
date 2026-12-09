@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -875,18 +876,20 @@ func (m Model) renderFilterModal() string {
 // --- Directory Relocate / Logical Override Modal ---
 
 type dirModalState struct {
-	IsBatch     bool
-	SessionIDs  []string
-	Title       string
-	OriginalDir string
-	HasOverride bool
-	IsCLI       bool
-	Input       textinput.Model
-	AllDirs     []string
-	Filtered    []string
-	Cursor      int
-	Mode        int // 0=pick/type dir, 1=choose action
-	ChosenDir   string
+	IsBatch      bool
+	SessionIDs   []string
+	Title        string
+	OriginalDir  string
+	HasOverride  bool
+	IsCLI        bool
+	Input        textinput.Model
+	AllDirs      []string
+	Candidates   []dirCandidate
+	CommonPrefix string
+	Cursor       int
+	CursorMoved  bool
+	Mode         int // 0=pick/type dir, 1=choose action
+	ChosenDir    string
 }
 
 func (m *Model) openDirModal() {
@@ -935,7 +938,7 @@ func (m *Model) openDirModal() {
 	}
 
 	ti := textinput.New()
-	ti.Placeholder = "输入新目录路径（支持 ~），或从下方选择..."
+	ti.Placeholder = "输入目录路径（支持 ~ 和 Tab 补全），或从下方选择..."
 	initVal := state.OriginalDir
 	if !state.IsBatch {
 		if s, ok := m.selectedSession(); ok && s.EffectiveDir != "" {
@@ -943,16 +946,28 @@ func (m *Model) openDirModal() {
 		}
 	}
 	ti.SetValue(config.ContractHome(initVal))
+	ti.SetCursor(len([]rune(ti.Value())))
 	ti.CharLimit = 240
-	ti.Width = 52
+	ti.Width = 58
 	ti.Focus()
 
+	cands, common := buildDirCandidates(ti.Value(), state.OriginalDir, dirs)
 	state.Input = ti
 	state.AllDirs = dirs
-	state.Filtered = dirs
+	state.Candidates = cands
+	state.CommonPrefix = common
 
 	m.activeModal = modalDir
 	m.dirModal = state
+}
+
+func (m *Model) refreshDirCandidates() {
+	cands, common := buildDirCandidates(m.dirModal.Input.Value(), m.dirModal.OriginalDir, m.dirModal.AllDirs)
+	m.dirModal.Candidates = cands
+	m.dirModal.CommonPrefix = common
+	if m.dirModal.Cursor >= len(cands) {
+		m.dirModal.Cursor = max(0, len(cands)-1)
+	}
 }
 
 func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -1020,59 +1035,95 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "ctrl+p":
 		if m.dirModal.Cursor > 0 {
 			m.dirModal.Cursor--
-			m.dirModal.Input.SetValue(config.ContractHome(m.dirModal.Filtered[m.dirModal.Cursor]))
+			m.dirModal.CursorMoved = true
 		}
 		return m, nil
 	case "down", "ctrl+n":
-		if m.dirModal.Cursor < len(m.dirModal.Filtered)-1 {
+		if m.dirModal.Cursor < len(m.dirModal.Candidates)-1 {
 			m.dirModal.Cursor++
-			m.dirModal.Input.SetValue(config.ContractHome(m.dirModal.Filtered[m.dirModal.Cursor]))
+			m.dirModal.CursorMoved = true
 		}
 		return m, nil
-	case "enter":
-		val := strings.TrimSpace(m.dirModal.Input.Value())
-		if val == "" && len(m.dirModal.Filtered) > 0 {
-			val = m.dirModal.Filtered[m.dirModal.Cursor]
+	case "tab":
+		if len(m.dirModal.Candidates) == 0 {
+			return m, nil
 		}
-		m.dirModal.ChosenDir = config.ExpandHome(val)
+		curVal := m.dirModal.Input.Value()
+		if !m.dirModal.CursorMoved && len(m.dirModal.Candidates) > 1 && len(m.dirModal.CommonPrefix) > len(curVal) {
+			m.dirModal.Input.SetValue(m.dirModal.CommonPrefix)
+			m.dirModal.Input.SetCursor(len([]rune(m.dirModal.CommonPrefix)))
+			(&m).refreshDirCandidates()
+			return m, nil
+		}
+		chosen := m.dirModal.Candidates[m.dirModal.Cursor].Path
+		nextVal := ensureTrailingSlash(config.ContractHome(chosen))
+		m.dirModal.Input.SetValue(nextVal)
+		m.dirModal.Input.SetCursor(len([]rune(nextVal)))
+		m.dirModal.CursorMoved = false
+		m.dirModal.Cursor = 0
+		(&m).refreshDirCandidates()
+		return m, nil
+	case "enter":
+		typedRaw := strings.TrimSpace(m.dirModal.Input.Value())
+		typed := config.ExpandHome(typedRaw)
+		var target string
+		if m.dirModal.CursorMoved && len(m.dirModal.Candidates) > 0 {
+			target = m.dirModal.Candidates[m.dirModal.Cursor].Path
+		} else if typed != "" {
+			if info, err := os.Stat(typed); err == nil && info.IsDir() {
+				target = typed
+			} else if len(m.dirModal.Candidates) > 0 {
+				target = m.dirModal.Candidates[m.dirModal.Cursor].Path
+			} else {
+				target = typed
+			}
+		} else if len(m.dirModal.Candidates) > 0 {
+			target = m.dirModal.Candidates[m.dirModal.Cursor].Path
+		}
+		m.dirModal.ChosenDir = filepath.Clean(target)
 		m.dirModal.Mode = 1
 		return m, nil
 	}
 
 	var cmd tea.Cmd
 	m.dirModal.Input, cmd = m.dirModal.Input.Update(msg)
-	q := strings.ToLower(strings.TrimSpace(m.dirModal.Input.Value()))
-	if q == "" {
-		m.dirModal.Filtered = m.dirModal.AllDirs
-	} else {
-		var filtered []string
-		for _, d := range m.dirModal.AllDirs {
-			if strings.Contains(strings.ToLower(d), q) || strings.Contains(strings.ToLower(config.ContractHome(d)), q) {
-				filtered = append(filtered, d)
-			}
-		}
-		m.dirModal.Filtered = filtered
-	}
+	m.dirModal.CursorMoved = false
 	m.dirModal.Cursor = 0
+	(&m).refreshDirCandidates()
 	return m, cmd
 }
 
 func (m Model) renderDirModal() (string, int) {
-	w := min(76, max(48, m.width-8))
+	w := min(76, max(50, m.width-8))
+	innerW := max(24, w-6)
 	var sb strings.Builder
 	if m.dirModal.Mode == 1 {
 		sb.WriteString(m.theme.SectionHeader.Render("选择目录变更方式") + "\n")
-		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
-		sb.WriteString(m.theme.MutedText.Render("对象: ") + truncateWidth(m.dirModal.Title, max(20, w-12)) + "\n")
-		sb.WriteString(m.theme.MutedText.Render("目标: ") + m.theme.TitleSelected.Render(config.ContractHome(m.dirModal.ChosenDir)) + "\n\n")
+		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", innerW)) + "\n")
+		sb.WriteString(m.theme.MutedText.Render("对象  ") + truncateWidth(m.dirModal.Title, max(20, innerW-6)) + "\n")
+		targetLines := wrapWidth(config.ContractHome(m.dirModal.ChosenDir), max(20, innerW-6))
+		for i, tl := range targetLines {
+			if i == 0 {
+				sb.WriteString(m.theme.MutedText.Render("目标  ") + m.theme.TitleSelected.Render(tl) + "\n")
+			} else {
+				sb.WriteString("      " + m.theme.TitleSelected.Render(tl) + "\n")
+			}
+		}
+		sb.WriteString("\n")
+
+		recPill := m.theme.HeaderPillOn.Render("推荐")
 		if m.dirModal.IsBatch {
-			sb.WriteString(fmt.Sprintf("  [1] 批量原地迁移目录（将组内 %d 条对话的 agy 目录重绑到新路径，自动备份可回滚）\n\n", len(m.dirModal.SessionIDs)))
+			sb.WriteString("  " + m.theme.Title.Render("[1] 批量原地迁移目录") + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(fmt.Sprintf("重绑组内 %d 条对话的 agy 目录，自动备份可回滚", len(m.dirModal.SessionIDs))) + "\n\n")
 			sb.WriteString(m.theme.MutedText.Render("按 1 执行 · Esc 返回"))
 		} else {
-			sb.WriteString("  [1] 原地迁移目录（推荐 · 直接重绑 agy 目录，自动备份可回滚，不产生 fork）\n")
-			sb.WriteString("  [2] 仅逻辑映射（不改 agy 文件，恢复时自动附带 --add-dir）\n")
+			sb.WriteString("  " + m.theme.Title.Render("[1] 原地迁移目录") + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render("直接重绑 agy 目录，自动备份可回滚，不产生 fork") + "\n\n")
+			sb.WriteString("  " + m.theme.Title.Render("[2] 仅逻辑映射") + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render("不修改 agy 文件，恢复会话时自动附带 --add-dir") + "\n")
 			if m.dirModal.HasOverride {
-				sb.WriteString("  [3] 清除逻辑映射（恢复显示原始目录）\n")
+				sb.WriteString("\n  " + m.theme.Title.Render("[3] 清除逻辑映射") + "\n")
+				sb.WriteString("      " + m.theme.MutedText.Render("移除覆盖记录，恢复显示 agy 原始目录") + "\n")
 				sb.WriteString("\n" + m.theme.MutedText.Render("按 1 / 2 / 3 执行 · Esc 返回"))
 			} else {
 				sb.WriteString("\n" + m.theme.MutedText.Render("按 1 / 2 执行 · Esc 返回"))
@@ -1081,25 +1132,42 @@ func (m Model) renderDirModal() (string, int) {
 		return m.theme.ModalBox.Width(w).Render(sb.String()), -1
 	}
 
-	sb.WriteString(m.theme.SectionHeader.Render("更改关联目录 — "+truncateWidth(m.dirModal.Title, 36)) + "\n")
-	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n")
+	sb.WriteString(m.theme.SectionHeader.Render("更改关联目录 — "+truncateWidth(m.dirModal.Title, max(16, innerW-16))) + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", innerW)) + "\n")
 	inView, cursorOff := renderBarInputWithOffset(m.dirModal.Input, true, m.theme, m.cursorTracker != nil)
 	sb.WriteString(inView + "\n\n")
-	maxShow := min(8, len(m.dirModal.Filtered))
-	for i := 0; i < maxShow; i++ {
-		focused := i == m.dirModal.Cursor
-		rail := "  "
-		if focused {
-			rail = m.theme.AccentRail.Render("┃") + " "
+
+	if len(m.dirModal.Candidates) == 0 {
+		sb.WriteString("  " + m.theme.MutedText.Render("无匹配目录（可直接输入路径按 Enter 继续）") + "\n")
+	} else {
+		maxShow := 8
+		start := 0
+		if m.dirModal.Cursor >= maxShow {
+			start = m.dirModal.Cursor - maxShow + 1
 		}
-		dirTxt := truncateWidth(config.ContractHome(m.dirModal.Filtered[i]), 62)
-		if focused {
-			sb.WriteString(rail + m.theme.TitleSelected.Render(dirTxt) + "\n")
-		} else {
-			sb.WriteString(rail + m.theme.MutedText.Render(dirTxt) + "\n")
+		end := min(len(m.dirModal.Candidates), start+maxShow)
+		for i := start; i < end; i++ {
+			cand := m.dirModal.Candidates[i]
+			focused := i == m.dirModal.Cursor
+			rail := "  "
+			if focused {
+				rail = m.theme.AccentRail.Render("┃") + " "
+			}
+			srcTag := m.theme.MutedText.Render(cand.Source)
+			srcW := lipgloss.Width(srcTag)
+			pathMax := max(12, innerW-lipgloss.Width(rail)-srcW-2)
+			dirTxt := truncateWidth(config.ContractHome(cand.Path), pathMax)
+			var leftStr string
+			if focused {
+				leftStr = rail + m.theme.TitleSelected.Render(dirTxt)
+			} else {
+				leftStr = rail + m.theme.SecondaryText.Render(dirTxt)
+			}
+			gap := max(1, innerW-lipgloss.Width(leftStr)-srcW)
+			sb.WriteString(leftStr + strings.Repeat(" ", gap) + srcTag + "\n")
 		}
 	}
-	sb.WriteString("\n" + m.theme.MutedText.Render("输入过滤或 ↑/↓ 选择 · Enter 下一步 · Esc 取消"))
+	sb.WriteString("\n" + m.theme.MutedText.Render("Tab 补全目录 · ↑/↓ 选择 · Enter 下一步 · Esc 取消"))
 	return m.theme.ModalBox.Width(w).Render(sb.String()), cursorOff
 }
 
