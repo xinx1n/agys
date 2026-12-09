@@ -140,3 +140,21 @@ func TestReaderAndFTSSearch(t *testing.T) {
 		t.Fatalf("FetchPromptExcerpt failed: ex=%q err=%v", ex, err)
 	}
 }
+
+func TestDataFingerprintDetectsAnnotationRename(t *testing.T) {
+	cliHome := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(cliHome, "annotations"), 0o755)
+	annoFile := filepath.Join(cliHome, "annotations", "11111111-1111-1111-1111-111111111111.pbtxt")
+	_ = os.WriteFile(annoFile, []byte(`title:"旧标题"`), 0o644)
+
+	fp1 := DataFingerprint(cliHome, "", false)
+	if fp1 == "" {
+		t.Fatal("expected non-empty fingerprint")
+	}
+
+	_ = os.WriteFile(annoFile, []byte(`title:"新改的标题"`), 0o644)
+	fp2 := DataFingerprint(cliHome, "", false)
+	if fp1 == fp2 {
+		t.Fatalf("expected fingerprint to change after annotation rename, got %q", fp2)
+	}
+}

@@ -263,3 +263,44 @@ func ReadAnnotationTitle(pbtxtPath string) string {
 	}
 	return strings.TrimSpace(string(m[1]))
 }
+
+// DataFingerprint returns a fast filesystem fingerprint of agy's summary DB, WAL,
+// and annotations directory so the TUI can detect external changes (e.g. renames in agy CLI)
+// without running SQLite queries on every tick.
+func DataFingerprint(cliHome, appHome string, includeApp bool) string {
+	var sb strings.Builder
+	appendHomeFP(&sb, cliHome)
+	if includeApp && appHome != "" && appHome != cliHome {
+		sb.WriteByte('|')
+		appendHomeFP(&sb, appHome)
+	}
+	return sb.String()
+}
+
+func appendHomeFP(sb *strings.Builder, home string) {
+	if home == "" {
+		return
+	}
+	for _, name := range []string{"conversation_summaries.db", "conversation_summaries.db-wal"} {
+		p := filepath.Join(home, name)
+		if info, err := os.Stat(p); err == nil {
+			fmt.Fprintf(sb, "%s:%d:%d;", name, info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	annoDir := filepath.Join(home, "annotations")
+	entries, err := os.ReadDir(annoDir)
+	if err != nil {
+		return
+	}
+	var maxMod int64
+	var totalSize int64
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil {
+			totalSize += info.Size()
+			if ns := info.ModTime().UnixNano(); ns > maxMod {
+				maxMod = ns
+			}
+		}
+	}
+	fmt.Fprintf(sb, "anno:%d:%d:%d;", len(entries), totalSize, maxMod)
+}

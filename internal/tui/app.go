@@ -70,6 +70,8 @@ type renderedHitbox struct {
 
 type toastExpiredMsg struct{ seq int }
 
+type autoRefreshTickMsg struct{}
+
 type maintDoneMsg struct {
 	isClean bool
 	out     string
@@ -120,6 +122,8 @@ type Model struct {
 	toastErr  bool
 	toastSeq  int
 
+	lastDataFP string
+
 	pendingLaunch *LaunchAction
 }
 
@@ -153,6 +157,7 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 	if err := (&m).reloadAllSessions(); err != nil {
 		return Model{}, err
 	}
+	m.lastDataFP = agy.DataFingerprint(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), m.filter.IncludeApp)
 	return m, nil
 }
 
@@ -364,8 +369,14 @@ func (m *Model) loadSelectedExcerpt() {
 	}
 }
 
+func autoRefreshTickCmd() tea.Cmd {
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg {
+		return autoRefreshTickMsg{}
+	})
+}
+
 func (m Model) Init() tea.Cmd {
-	return nil
+	return autoRefreshTickCmd()
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -382,6 +393,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toastText = ""
 		}
 		return m, nil
+
+	case autoRefreshTickMsg:
+		if m.activeModal == modalNone && m.cfg != nil {
+			fp := agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+			if fp != "" && fp != m.lastDataFP {
+				m.lastDataFP = fp
+				m.excerpts = make(map[string]string)
+				if err := (&m).reloadAllSessions(); err == nil {
+					return m, tea.Batch(autoRefreshTickCmd(), m.showToast("↻ 已同步最新会话", false))
+				}
+			}
+		}
+		return m, autoRefreshTickCmd()
 
 	case maintDoneMsg:
 		if msg.err != nil {
@@ -766,8 +790,12 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "R":
+		m.excerpts = make(map[string]string)
 		if err := m.reloadAllSessions(); err != nil {
 			return m, m.showToast("刷新失败: "+err.Error(), true)
+		}
+		if m.cfg != nil {
+			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 		}
 		return m, m.showToast("✓ 已刷新会话列表", false)
 	}

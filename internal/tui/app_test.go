@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"database/sql"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +16,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	_ "modernc.org/sqlite"
 )
 
 func TestTUIRenderAndModalsSmoke(t *testing.T) {
@@ -479,5 +483,86 @@ func TestSelectedRowHighlightNoPatchyBg(t *testing.T) {
 	selSess := m.renderGroupedSessionLine(g.Sessions[0], true, contentW, now)
 	if lipgloss.Width(selSess) != contentW {
 		t.Fatalf("expected selected session width %d, got %d", contentW, lipgloss.Width(selSess))
+	}
+}
+
+func TestAutoRefreshSyncsRenamedSession(t *testing.T) {
+	cliHome := t.TempDir()
+	cfgDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(cliHome, "annotations"), 0o755)
+	_ = os.MkdirAll(filepath.Join(cliHome, "conversations"), 0o755)
+
+	dbPath := filepath.Join(cliHome, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	_, err = db.Exec(`
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);
+	CREATE VIRTUAL TABLE conversations_fts USING fts5(
+		conversation_id UNINDEXED, chunk_index UNINDEXED,
+		title, workspace, project, user_body, agent_body
+	);
+	INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, last_user_input_time, app_data_dir)
+	VALUES ('11111111-1111-1111-1111-111111111111', '原始标题', 5, '2026-12-09 10:00:00+00:00', '["file:///Users/demo/work/proj"]', '2026-12-09 10:00:00+00:00', 'antigravity-cli');
+	`)
+	db.Close()
+	if err != nil {
+		t.Fatalf("init test db: %v", err)
+	}
+
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	cfg := config.DefaultConfig()
+	cfg.CLIHome = cliHome
+	cfg.AppHome = ""
+
+	m, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	if len(m.allSessions) != 1 || m.allSessions[0].DisplayTitle != "原始标题" {
+		t.Fatalf("unexpected initial sessions: %+v", m.allSessions)
+	}
+
+	// Simulate agy CLI renaming the conversation via annotations/*.pbtxt
+	annoPath := filepath.Join(cliHome, "annotations", "11111111-1111-1111-1111-111111111111.pbtxt")
+	if err := os.WriteFile(annoPath, []byte(`title:"外部修改后的标题"`), 0o644); err != nil {
+		t.Fatalf("write annotation: %v", err)
+	}
+
+	updated, _ := m.Update(autoRefreshTickMsg{})
+	m = updated.(Model)
+	if m.allSessions[0].DisplayTitle != "外部修改后的标题" {
+		t.Fatalf("expected auto-refresh to sync renamed title, got %q", m.allSessions[0].DisplayTitle)
+	}
+	if !strings.Contains(m.toastText, "已同步") {
+		t.Fatalf("expected sync toast, got %q", m.toastText)
 	}
 }
