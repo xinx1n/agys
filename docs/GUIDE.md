@@ -1,202 +1,159 @@
-# agys 完整使用手册
+# agys User Guide
 
-本文档覆盖 `agys` 的全部界面交互、工作流、快捷键、搜索语法、非交互 CLI 子命令与配置文件说明。
+> **English** | [简体中文](GUIDE.zh-CN.md)
 
----
-
-## 目录
-
-1. [快速上手与界面布局](#1-快速上手与界面布局)
-2. [视图与导航](#2-视图与导航)
-3. [分区（Section）与标签（Tag）](#3-分区section与标签tag)
-4. [搜索与高级筛选](#4-搜索与高级筛选)
-5. [目录变更、批量迁移与备份回滚](#5-目录变更批量迁移与备份回滚)
-6. [会话维护、快捷复制与自动同步](#6-会话维护快捷复制与自动同步)
-7. [完整快捷键总表](#7-完整快捷键总表)
-8. [非交互 CLI 子命令参考](#8-非交互-cli-子命令参考)
-9. [配置文件与本地数据目录](#9-配置文件与本地数据目录)
+This guide covers all TUI interactions, workflows, keybindings, inline search syntax, non-interactive CLI subcommands, and configuration options for `agys`.
 
 ---
 
-## 1. 快速上手与界面布局
-
-直接运行 `agys` 启动交互式 TUI：
-
-- **顶部栏**：左侧为分区 Tab（`1 全部 · 2 工作 · 3 个人 · 4 临时 · 5 未分类`），右侧显示当前状态胶囊（`项目分组`/`时间线`、`CLI`/`CLI+App`、当前排序）。
-- **搜索栏**：支持实时模糊搜索、行内前缀补全，右侧会在操作时临时展示 Toast 提示（不遮挡底部快捷键）。
-- **主区域（左右分栏）**：
-  - 左侧：会话列表（按项目目录汇集或按时间线平铺），支持鼠标点击、滚轮与键盘导航；
-  - 右侧：项目概览或会话详情面板（窄屏下默认隐藏，宽屏按 `v` 可随时隐藏或展开）。
-- **底部栏**：上下文感知的快捷键提示，始终常驻 `? 帮助`。
-- **原生输入法支持**：在搜索框或输入弹窗中输入中文时，终端真实光标会同步到输入框当前位置，系统输入法候选框直接跟随在输入框旁。
-
----
-
-## 2. 视图与导航
-
-- **双视图切换（`m` / `M`）**：
-  - **项目分组视图（默认）**：按关联目录汇集会话，项目标题行显示项目名、分区圆点、会话数量与父路径；
-  - **时间线视图**：所有会话按排序规则平铺展示。
-  - 当前视图偏好会自动记忆，下次启动 `agys` 自动恢复。
-- **项目组折叠与记忆**：
-  - 在项目标题行按 `Space`、`Enter` 或再次鼠标左键点击可折叠/展开该项目组；
-  - 在子会话上按 `←` 或 `h` 快速跳回所属项目标题行，再按 `←` / `h` 折叠，按 `→` / `l` 展开；
-  - 按 `z` / `Z` 一键**全部折叠**或**全部展开**所有项目组；所有折叠状态自动保存在 `meta.db` 中。
-- **详情面板切换（`v`）**：在任意终端宽度下按 `v` 切换显示/隐藏右侧详情面板。
-- **快速移动**：`j`/`k` 或 `↑`/`↓` 上下移动，`Home` / `G`（或 `End`）跳转首尾，`Ctrl+u`/`PgUp` 与 `Ctrl+d`/`PgDn` 半页滚动。
+## Table of Contents
+- [1. Overview & Architecture](#1-overview--architecture)
+- [2. Dual Views & Section Tabs](#2-dual-views--section-tabs)
+- [3. Search, Inline Syntax & FTS5 Full-Text](#3-search-inline-syntax--fts5-full-text)
+- [4. Sections & Tags](#4-sections--tags)
+- [5. Directory Relocation & Recovery (`d` / `rollback`)](#5-directory-relocation--recovery-d--rollback)
+- [6. Session Actions, Sync & Maintenance](#6-session-actions-sync--maintenance)
+- [7. Complete Keybindings Reference](#7-complete-keybindings-reference)
+- [8. Non-Interactive CLI Subcommands](#8-non-interactive-cli-subcommands)
+- [9. Configuration, Language & Local Storage](#9-configuration-language--local-storage)
 
 ---
 
-## 3. 分区（Section）与标签（Tag）
+## 1. Overview & Architecture
 
-`agys` 采用 **分区（1:1 互斥归类）+ 标签（N:M 横向标记）** 的混合体系：
-
-### 分区管理（`g`）
-按 `g` 打开「调整与管理分区」弹窗（在项目组、会话或空列表上均可打开）：
-- **自动规则**：在 `~/.config/agys/config.toml` 中通过 `match_paths` Glob 规则自动匹配项目目录，也直接在弹窗中选择将当前目录 `~/.../**` 一键加入某个分区规则；
-- **手动覆盖**：将单条会话单独归入指定分区或恢复按规则自动匹配；
-- **`+ 新建分区...`**：输入分区名称（支持中文，英文 ID 可留空自动生成）、`←`/`→` 选择颜色圆点，并可选立即把当前目录加入新分区的自动规则，创建后**顶部 Tab 实时生效**；
-- **`✕ 删除已有分区...`**：二次确认后移除自定义分区（不会删除会话，原会话自动归入未分类）。
-
-### 标签管理（`t`）
-选中会话按 `t` 打开标签面板：
-- `↑`/`↓` 移动光标，`Space` 勾选/取消已有标签（立即保存）；
-- 直接输入新标签名按 `Enter` 创建并自动附加到当前会话。
-- 标签仅统计当前有效会话上的标签，已删除会话的孤立标签不会残留显示。
+`agys` reads Antigravity CLI (`agy`) metadata (`conversation_summaries.db`, `annotations/*.pbtxt`, `conversations/*.pb`, and optional Antigravity App sessions) and keeps all user annotations in its own SQLite sidecar (`~/.config/agys/meta.db`) and `~/.config/agys/config.toml`:
+- **Safe by default**: Daily browsing, tagging, pinning, aliasing, and filtering never write to `agy` files.
+- **Explicit write-back when desired**: Native `agy` storage is only modified when you confirm in-place directory relocation (`d`), native rename (`R` / `agys rename`), or maintenance (`x` compact/delete).
+- **Automatic language detection**: Detects English or Simplified Chinese from `--lang`, `AGYS_LANG`, `config.toml`, POSIX `LC_*`/`LANG`, and macOS `AppleLanguages` (even when terminal `LANG` is neutral `C.UTF-8`).
 
 ---
 
-## 4. 搜索与高级筛选
+## 2. Dual Views & Section Tabs
 
-### 实时搜索与行内语法（`/`）
-按 `/` 聚焦搜索框，输入即筛，支持以下行内语法组合使用：
+- **Top Section Tabs**: Switch with `1`..`9`, `Tab` / `Shift+Tab`, or mouse click (`All` / `Work` / `Personal` / `Temp` / ... / `Unassigned`).
+- **Projects View (default)**: Aggregates sessions by workspace directory, keeping pinned groups first and `(No workspace)` last. Group headers show the folder name, section dot, parent directory, and session count (`N`).
+  - `Space` or `Enter` on a group header folds/unfolds it.
+  - `z` / `Z` folds / unfolds all groups and persists state in `meta.db`.
+  - `←` / `h` on a child session jumps up to its parent group header.
+- **Timeline View (`m` / `M`)**: Flat chronological cards with workspace path, tags, and `Moved` indicator.
+- **Detail Inspector (`v`)**: Toggle the right-hand inspector pane anytime (or hide it on narrow terminals).
 
-| 语法 | 含义 | 示例 |
+---
+
+## 3. Search, Inline Syntax & FTS5 Full-Text
+
+Press `/` to focus the search bar (supports hardware-cursor IME tracking for CJK input and both `/` and full-width `、` / `／`), or `Ctrl+F` to toggle SQLite FTS5 full-text search across conversation bodies.
+
+### Inline Search Tokens
+Tokens can be freely combined with spaces:
+
+| Syntax | Meaning | Example |
 | :--- | :--- | :--- |
-| `#标签` | 按标签筛选（支持多个） | `#backend #待跟进` |
-| `@路径` | 按项目路径片段筛选 | `@agys` |
-| `sec:ID` / `section:ID` | 按分区 ID 筛选 | `sec:work` |
-| `ft:关键词` | 检索历史对话正文（FTS5） | `ft:并发下载` |
-| `<时间` / `>时间` / `today` | 按修改时间窗口筛选（单位 `h`/`d`/`w`） | `<24h`、`>7d`、`today` |
+| `#<tag>` | Filter by tag | `#backend #urgent` |
+| `@<path>` | Substring match on workspace path | `@acme-api` |
+| `sec:<id>` / `section:<id>` | Filter by section ID or `unassigned` | `sec:work` |
+| `<24h` / `<7d` / `>30d` / `today` | Filter by last modified time window | `<7d` |
+| `ft:<term>` | Force FTS5 full-text search on term | `ft:idempotency` |
+| Free text | Fuzzy match across title, path, tags, note, ID | `webhook` |
 
-> 仅输入裸前缀（如 `@`、`#`、`sec:`、`ft:`）时不会误过滤列表。
-
-### 行内自动补全
-在搜索框输入 `#`、`@` 或 `sec:` 时会自动弹出候选列表：
-- `#`：列出所有已使用的标签及会话数；
-- `@`：列出所有关联项目目录；
-- `sec:`：列出所有分区 ID 与名称；
-- 用 `↑`/`↓`（或 `Ctrl+P`/`Ctrl+N`）选择，按 `Tab` 或 `Enter` 自动补全并立即筛选。
-
-### FTS5 对话正文全文检索（`Ctrl+F`）
-按 `Ctrl+F` 切换至 **FTS5 全文模式**，直接检索历史对话中的用户提问与助手回复（同时支持中英文），右侧详情面板会高亮展示命中上下文片段。
-
-### 高级筛选抽屉（`f`）与清空（`Ctrl+L`）
-按 `f` 打开高级筛选抽屉，可组合切换：
-- 仅显示置顶（Pinned）/ 仅显示运行中（Running）/ 仅显示目录已失效 / 包含 Antigravity App 会话 / 显示空白会话（0 步占位记录）；
-- 时间范围分段胶囊（`全部` / `24h` / `7d` / `30d`，支持 `←`/`→` 切换）；
-- 多选标签过滤；
-- 按 `r` 重置所有筛选条件。日常视图中按 `Ctrl+L` 一键清空搜索与全部筛选。
+### Search Autocomplete & Filter Drawer (`f`)
+- Typing `#`, `@`, or `sec:` pops up live suggestions (`↑`/`↓` to pick, `Tab` or `Enter` to complete).
+- Press `f` to open the Filter Drawer to toggle `Pinned only`, `Running only`, `Missing directory only`, `Include App sessions`, `Show empty (0-step) sessions`, time windows, and tags (`r` inside the drawer resets all filters).
 
 ---
 
-## 5. 目录变更、批量迁移与备份回滚
+## 4. Sections & Tags
 
-当项目目录改名、挪动位置导致 `✗ 磁盘目录不存在` 时，选中会话或**项目标题行**按 `d`：
+Press `g` on any session or group header to open **Assign & Manage Sections**:
+1. **Assign Current Session**: Override a single session to a section, `Unassigned`, or clear the override to follow directory rules.
+2. **Auto-classify by Dir**: Append `<dir>/**` to a section's `match_paths` glob rules in `config.toml`.
+3. **Manage Sections**: Create a new section (`+ New Section...` with name, optional slug ID, color swatch, and optional dir rule) or delete an existing section (`✕ Delete Section...`).
 
-1. **选择目标目录**：
-   - **附近目录智能探测**：若原目录已失效，打开弹窗会自动向上寻找存在的父目录并按名称相似度把改名后的同级目录排在最前（标注 `附近目录`）；
-   - **终端同款 `Tab` 补全**：输入任意路径（支持 `~`）按 `Tab` 补全公共前缀或进入子目录继续补全，支持中文目录部分匹配；
-   - **已有项目**：同时列出已有会话的项目目录供选择。
-2. **选择变更方式**：
-   - **`[1] 原地迁移目录`（推荐）**：直接重绑 `agy` 内部目录（支持项目组**批量原地迁移**），保留原标题、ID、标签与全部聊天记录，不产生多余 fork；改写前自动将相关文件备份至 `~/.config/agys/backups/<备份ID>/`，且禁止操作运行中（`RUNNING`）的会话。
-   - **`[2] 仅逻辑映射`**：不修改 `agy` 文件，在 `agys` 中记录覆盖目录并在恢复会话时自动附带 `--add-dir <目录>`。
-   - **`[3] 清除逻辑映射`**：仅在已设置过 `[2]` 时显示，清除覆盖并恢复原目录。
-3. **随时回滚**：
-   ```bash
-   agys rollback              # 列出所有目录迁移备份
-   agys rollback --latest     # 回滚最近一次迁移
-   agys rollback <backup-id>  # 回滚指定备份
-   ```
+Press `t` on a session to toggle existing tags or create new `#tags`.
 
 ---
 
-## 6. 会话维护、快捷复制与自动同步
+## 5. Directory Relocation & Recovery (`d` / `rollback`)
 
-- **压缩与删除（`x`）**：选中会话按 `x` 调用原生 `agy conversations`：
-  - **压缩会话**：执行 `agy conversations compact -y <id>`（保留原生备份）；
-  - **删除会话**：执行 `agy conversations clean -y <id>`（需二次回车确认），删除成功后同步清理 `agys` 本地 `meta.db` 中该会话的标签与备注。
-- **快捷复制与打开**：
-  - `y`：复制当前选中会话或项目组的目录路径（`pbcopy` + OSC 52）；
-  - `Y`：若会话关联了多个目录，弹出列表选择复制；
-  - `c` / `C`：复制 `cd '<path>'` 命令 / 复制 `agy --resume <id>` 命令；
-  - `o`：在 Finder（或自定义 `open_command`）中打开目录。
-- **个人标注与重命名**：`p` 置顶星标、`R` 重命名对话（默认同步写入 `agy` 原生标题，输入框预填当前标题，也可按 `Tab` 切为仅在 `agys` 内设置别名）、`n`（或 `N`）编辑备注。
-- **自动后台同步与手动刷新**：
-  - `agys` 每 2 秒通过轻量文件指纹检测 `agy` 数据库与 `annotations/` 变更；若你在其他终端重命名或新建了对话，`agys` 会自动同步并提示 `↻ 已同步最新会话`；
-  - 按 `r` 可立即手动强制刷新。
-- **数据范围与排序**：按 `a` 切换是否包含 Antigravity App 会话；按 `s` 打开排序弹窗选择字段（修改时间 / 用户输入 / 体积 / 步数）及升降序，按 `S` 快速翻转当前升降序（自动记忆排序偏好）。
+When a project folder is renamed or moved on disk, `agys` flags it with `✗ Directory missing` and lets you rebind it via `d`:
+- **Type & Complete**: Automatically probes nearby sibling folders on disk (`Nearby`), supports `Tab` filesystem completion (`On Disk`), and lists known project directories (`Project`).
+- **Action 1 — Relocate in-place (Recommended)**: Rebinds the workspace URI inside `conversations/*.pb` and `conversation_summaries.db` directly without creating duplicate forked sessions. Automatically backs up every touched file to `~/.config/agys/backups/<backup-id>/` first so you can undo anytime with `agys rollback <backup-id>` or `agys rollback --latest`.
+- **Action 2 — Logical override only**: Keeps `agy` files untouched and passes `--add-dir <target>` when resuming.
+- **Batch Relocation**: Pressing `d` on a project group header relocates all CLI sessions in that group at once.
 
 ---
 
-## 7. 完整快捷键总表
+## 6. Session Actions, Sync & Maintenance
 
-### 主界面导航与视图
-| 按键 | 功能 |
+- **Resume & Copy**:
+  - `Enter` on a session: launches `agy --resume <id>` in the target directory (with `eval "$(agys config shell-init)"`, exiting `agy` leaves your parent shell in that directory).
+  - `y` / `Y`: copy workspace path (`Y` lets you pick when a session has multiple paths).
+  - `c` / `C`: copy `cd '<path>'` / copy `agy --resume <id>`.
+  - `o`: open directory in Finder (or `open_command`).
+- **Pin, Rename & Notes**: `p` toggles pin, `R` opens Rename/Alias (prefilled with current title; updates native `agy` title by default, or press `Tab` to set an `agys`-only display alias), `n` / `N` edits session note.
+- **Sort Picker (`s` / `S`)**: Press `s` to open the Sort modal (`1`..`4` for Modified / User Input / Disk Size / Step Count, `←`/`→`/`Space` for Desc/Asc) or `S` to flip the current direction immediately. Both field and direction persist in `meta.db`.
+- **Auto-Sync & Refresh (`r`)**: Polls lightweight file fingerprints every 2 seconds to detect external renames/new sessions; press `r` to refresh immediately.
+- **Maintenance (`x`)**: Compact (`agy conversations compact -y <id>`) or permanently delete (`agy conversations clean -y <id>` with confirmation).
+
+---
+
+## 7. Complete Keybindings Reference
+
+### Navigation & Views
+| Key | Action |
 | :--- | :--- |
-| `↑`/`↓` 或 `j`/`k` | 上下移动光标（支持鼠标点击与滚轮） |
-| `Home` / `G`（`End`） | 跳至列表顶部 / 底部 |
-| `Ctrl+u`（`PgUp`）/ `Ctrl+d`（`PgDn`） | 向上 / 向下滚动半页 |
-| `1`..`9` / `Tab` / `Shift+Tab` | 切换顶部分区 Tab |
-| `m` / `M` | 切换「按项目目录汇集 ↔ 按时间线平铺」 |
-| `z` / `Z` | 全部折叠 / 全部展开项目组 |
-| `Space` / `Enter`（项目组上） | 折叠或展开当前项目组 |
-| `←`/`h` 与 `→`/`l` | 子会话跳回所属项目组；项目组折叠/展开 |
-| `v` | 切换显示/隐藏右侧详情面板 |
-| `s` / `S` / `a` / `r` | 选择排序与升降序 / 翻转升降序 / 切换 CLI+App 范围 / 手动刷新 |
-| `?` / `q`（`Ctrl+c`） | 打开帮助 / 退出 |
+| `↑`/`↓` or `j`/`k` | Move selection (mouse click & wheel supported) |
+| `Home` / `G` (`End`) | Jump to top / bottom |
+| `Ctrl+u` (`PgUp`) / `Ctrl+d` (`PgDn`) | Half page up / down |
+| `1`..`9` / `Tab` / `Shift+Tab` | Switch section tabs |
+| `m` / `M` | Toggle Projects ↔ Timeline view |
+| `z` / `Z` | Fold all / unfold all project groups |
+| `Space` / `Enter` (on group) | Fold or unfold current project group |
+| `←`/`h` and `→`/`l` | Jump to parent group from session; fold/unfold on group |
+| `v` | Toggle right detail inspector pane |
+| `s` / `S` / `a` / `r` | Sort modal / flip asc-desc / toggle CLI+App scope / refresh |
+| `?` / `q` (`Ctrl+c`) | Open cheatsheet (supports full-width `？`) / quit |
 
-### 搜索与筛选
-| 按键 | 功能 |
+### Search & Filter
+| Key | Action |
 | :--- | :--- |
-| `/` | 进入搜索框（输入 `#`/`@`/`sec:` 自动弹出补全） |
-| `Ctrl+F` | 切换 FTS5 对话正文全文检索 |
-| `Ctrl+L` | 清空搜索框与所有筛选条件 |
-| `f` | 打开高级筛选抽屉 |
-| 搜索框内 `↑`/`↓`（`Ctrl+P`/`N`） | 选择补全候选 |
-| 搜索框内 `Tab` / `Enter` | 补全选中候选（再次 `Enter` 完成搜索并失焦） |
-| 搜索框内 `Esc` | 退出搜索框焦点（保留当前筛选结果） |
+| `/` | Focus search bar (supports `、` / `／` in Chinese IME) |
+| `Ctrl+F` | Toggle FTS5 conversation body full-text search |
+| `Ctrl+L` | Clear search query and all active filters |
+| `f` | Open Advanced Filter drawer |
+| `↑`/`↓` (`Ctrl+P`/`N`) in search | Select autocomplete suggestion |
+| `Tab` / `Enter` in search | Complete suggestion (`Enter` again finishes search) |
+| `Esc` in search | Blur search bar (keeps active results) |
 
-### 会话与项目操作
-| 按键 | 功能 |
+### Session & Project Actions
+| Key | Action |
 | :--- | :--- |
-| `Enter`（会话上） | 进入目标目录并拉起 `agy --resume <id>` |
-| `y` / `Y` | 复制当前目录路径 / 选择多路径之一复制 |
-| `c` / `C` | 复制 `cd '<path>'` / 复制 `agy --resume <id>` |
-| `o` | 打开当前项目目录 |
-| `t` | 打开标签管理弹窗 |
-| `g` | 打开分区管理弹窗（归类 / 加规则 / 新建 / 删除分区） |
-| `d` | 打开目录迁移弹窗（原地迁移 / 逻辑映射 / 批量迁移） |
-| `p` / `R` / `n`（`N`） | 置顶 / 重命名（同步 `agy` 或仅别名）/ 编辑备注 |
-| `x` | 打开会话维护弹窗（压缩或永久删除） |
+| `Enter` (on session) | `cd` to target directory and run `agy --resume <id>` |
+| `y` / `Y` | Copy active path / pick from multiple workspace paths |
+| `c` / `C` | Copy `cd '<path>'` / copy `agy --resume <id>` |
+| `o` | Open project directory |
+| `t` | Manage session tags |
+| `g` | Assign or manage sections |
+| `d` | Relocate directory / set logical override / batch relocate |
+| `p` / `R` / `n` (`N`) | Pin / rename (native `agy` or alias) / edit note |
+| `x` | Compact or permanently delete session |
 
 ---
 
-## 8. 非交互 CLI 子命令参考
+## 8. Non-Interactive CLI Subcommands
 
-### 启动 TUI（根命令）
 ```bash
-agys [--all] [-s <section-id>] [--dir-file <path>]
+agys [--all] [-s <section-id>] [--lang auto|en|zh] [--dir-file <path>]
 ```
 
-### `agys ls`（别名 `list`）
+### `agys ls` (alias `list`)
 ```bash
 agys ls [-s <section-id>] [--tag <tag>] [-q <query>] [--all] [--sort modified|user|size|steps] [--asc] [--limit N] [--json]
 ```
 
 ### `agys search <query>`
 ```bash
-agys search <关键词> [--limit 50] [--all] [--json]
+agys search <query> [--limit 50] [--all] [--json]
 ```
 
 ### `agys path <id-prefix>`
@@ -206,7 +163,7 @@ agys path <id-prefix> [--copy]
 
 ### `agys rename <id-prefix> <new-title>`
 ```bash
-agys rename <id-prefix> "新的对话名称"
+agys rename <id-prefix> "New Conversation Title"
 ```
 
 ### `agys tag`
@@ -216,7 +173,7 @@ agys tag add <id-prefix> <tag>
 agys tag rm <id-prefix> <tag>
 ```
 
-### `agys section`（别名 `sections`）
+### `agys section` (alias `sections`)
 ```bash
 agys section ls
 agys section add <name> [--id <id>] [--color <#hex>] [--path <glob>...]
@@ -225,35 +182,36 @@ agys section rm <id>
 
 ### `agys rollback`
 ```bash
-agys rollback               # 列出备份
-agys rollback <backup-id>   # 还原指定备份
-agys rollback --latest      # 还原最近一次备份
+agys rollback               # list backups
+agys rollback <backup-id>   # restore specific backup
+agys rollback --latest      # restore latest backup
 ```
 
 ### `agys config`
 ```bash
-agys config path            # 显示 config.toml 与 meta.db 路径
-agys config init            # 初始化默认配置文件
-agys config shell-init      # 输出 zsh cd-on-exit 包装函数
+agys config path            # print config.toml and meta.db paths
+agys config init            # ensure default config.toml and meta.db exist
+agys config shell-init      # print zsh cd-on-exit wrapper
 ```
 
 ### `agys version` / `--version`
 ```bash
-agys --version              # 输出精简版本号
-agys version                # 输出版本号、commit 与构建时间
+agys --version              # print concise version
+agys version                # print version, commit, and build timestamp
 ```
 
 ---
 
-## 9. 配置文件与本地数据目录
+## 9. Configuration, Language & Local Storage
 
-默认配置目录为 `~/.config/agys/`（可通过环境变量 `AGYS_CONFIG_DIR` 覆盖）：
-- `config.toml`：分区定义与路径 Glob 规则、数据源偏好（`default_source = "cli" | "all"`）、`open_command` 等；
-- `meta.db`：SQLite Sidecar 库，存储标签、备注、别名、置顶、手动分区覆盖、逻辑目录映射及 TUI 折叠/视图状态；
-- `backups/`：每次执行 `d` 原地迁移目录前自动生成的完整快照与 `manifest.json`。
+Default configuration directory is `~/.config/agys/` (overridable via `AGYS_CONFIG_DIR`):
+- `config.toml`: language preference (`language = "auto" | "en" | "zh"`), sections & path glob rules, `default_source`, `open_command`.
+- `meta.db`: SQLite sidecar storing tags, notes, aliases, pins, section overrides, logical directory overrides, and TUI state (collapsed groups, view mode, sort field/direction).
+- `backups/`: automatic snapshots and `manifest.json` created before each in-place directory relocation (`d`).
 
-`config.toml` 示例：
+Example `config.toml`:
 ```toml
+language = "auto" # "auto" | "en" | "zh" (also overridable via --lang or AGYS_LANG)
 default_source = "cli"
 cli_home = "~/.gemini/antigravity-cli"
 app_home = "~/.gemini/antigravity"
@@ -261,13 +219,13 @@ open_command = ""
 
 [[sections]]
   id = "work"
-  name = "工作"
+  name = "Work"
   color = "#60A5FA"
   match_paths = ["~/work/**"]
 
 [[sections]]
   id = "personal"
-  name = "个人"
+  name = "Personal"
   color = "#34D399"
   match_paths = ["~/projects/**", "~/.config/**"]
 ```

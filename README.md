@@ -1,80 +1,82 @@
-# agys — Antigravity CLI (`agy`) 终端会话管理器
+# agys — Terminal Session Manager for Antigravity CLI (`agy`)
 
-`agys` 是专为 [`agy`](https://antigravity.google) CLI 打造的终端 TUI 与 CLI 会话管理工具，解决会话数量增多后难以检索、难以按项目/工作/个人分类以及项目改名/挪位后目录失效的问题。
+> **English** | [简体中文](README.zh-CN.md)
 
-![agys 主界面预览（项目分组视图与会话详情）](docs/images/overview.png)
+`agys` is a fast terminal TUI & CLI session manager built for [`agy`](https://antigravity.google) CLI. It solves the friction of finding past conversations at scale, organizing sessions by project/work/personal buckets, and recovering broken workspace paths when project folders are renamed or moved.
 
-## 核心特性
+![agys main preview (Project-grouped view & Session Inspector)](docs/images/en/overview.png)
 
-- **项目目录汇集 & 时间线双视图**：默认按项目目录自动聚合并支持折叠状态持久化，按 `m` 一键切换时间线平铺。
-- **分区（Section）+ 标签（Tag）混合整理**：在 `~/.config/agys/config.toml` 用路径 Glob 规则自动归类「工作 / 个人 / 临时」，支持 TUI 内新建/删除分区（`g`）与自由标签（`t`）。
-- **智能搜索与 FTS5 全文检索**：支持模糊搜索、行内语法（`#标签`、`@路径`、`sec:分区`、`ft:正文`）及 `Tab` 自动补全，支持 `Ctrl+F` 检索对话正文。
-- **安全原地迁移目录 & 自动备份回滚**：项目文件夹改名或移动后，按 `d` 可自动探测附近同级目录并 `Tab` 补全磁盘路径，安全原地重绑 `agy` 目录并自动备份，随时可用 `agys rollback` 还原。
-- **原生体验 & 自动同步**：全键盘 + 鼠标操作、原生输入法光标跟随、每 2 秒后台自动同步 `agy` 变更，以及一键复制路径 / `cd` 命令与原地 `agy --resume` 恢复。
+## Key Features
 
-## 安装与升级
+- **Project-Grouped & Timeline Views**: Automatically groups sessions by workspace directory with persistent fold states, or press `m` to toggle a chronological timeline.
+- **Sections + Tags Organization**: Auto-classify `Work / Personal / Temp` in `~/.config/agys/config.toml` via path globs, create/delete sections in-TUI (`g`), and add freeform tags (`t`).
+- **Smart Search & FTS5 Full-Text**: Instant fuzzy search with inline syntax (`#tag`, `@path`, `sec:section`, `ft:body`) and `Tab` autocomplete, plus `Ctrl+F` to toggle SQLite FTS5 conversation body search.
+- **Safe In-Place Directory Relocation & Rollback**: When a folder is renamed or moved, press `d` to auto-detect nearby sibling folders with `Tab` disk completion, safely rebind `agy` workspace metadata in place with automatic backups, and revert anytime via `agys rollback`.
+- **Native UX & Bilingual (`en` / `zh`)**: Full keyboard + mouse support, hardware-cursor IME tracking, 2s background sync, one-key copy/resume, and automatic English/Chinese detection (overridable via `--lang`, `AGYS_LANG`, or `config.toml`).
 
-### 1. Homebrew（macOS / Linux 推荐）
+## Installation & Upgrades
+
+### 1. Homebrew (macOS / Linux recommended)
 ```bash
-# 安装
+# Install
 brew install xinx1n/tap/agys
 
-# 升级
+# Upgrade
 brew upgrade agys
 ```
 
-### 2. 一键安装脚本（无需 Go / Homebrew）
-下载 GitHub Release 对应架构预编译二进制并校验 SHA256，安装到 `~/.local/bin/agys`（升级只需重跑同一命令）：
+### 2. One-Line Installer (No Go / Homebrew required)
+Downloads the latest prebuilt binary from GitHub Releases, verifies its SHA256 checksum, and installs to `~/.local/bin/agys` (re-run the same command to upgrade):
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xinx1n/agys/master/scripts/install.sh | sh
 ```
 
-### 3. `go install`（Go 开发者）
+### 3. `go install` (Go developers)
 ```bash
 go install github.com/xinx1n/agys/cmd/agys@latest
 ```
 
-### 4. 从源码编译
+### 4. Build from Source
 ```bash
 git clone https://github.com/xinx1n/agys.git
 cd agys
-make install   # 安装到 ~/.local/bin/agys
+make install   # installs to ~/.local/bin/agys
 ```
 
-查看当前版本：
+Check installed version:
 ```bash
 agys --version
 ```
 
-可选在 `~/.zshrc` 中加入以下配置，使退出 `agy` 后父终端也留在目标项目目录：
+Optionally add to `~/.zshrc` so exiting `agy` leaves your parent shell in the target project directory:
 ```zsh
 eval "$(agys config shell-init)"
 ```
 
-## 高频快捷键速查
+## Keybindings Cheatsheet
 
-| 按键 | 功能 |
+| Key | Action |
 | :--- | :--- |
-| `Enter` | 进入项目目录并恢复 `agy --resume`（在项目标题行按 `Enter` / `Space` 折叠或展开） |
-| `m` / `z` | 切换「项目分组 ↔ 时间线」视图 / 全部折叠或展开项目组 |
-| `/` / `Ctrl+F` | 实时模糊搜索（`#`/`@`/`sec:` 支持 `Tab` 补全）/ 切换 FTS5 对话正文检索 |
-| `f` / `s` / `S` / `v` | 高级筛选抽屉 / 选择排序字段与升降序 / 翻转升降序 / 显隐右侧详情面板 |
-| `y` / `c` / `o` | 复制项目路径 / 复制 `cd '<path>'` / 在 Finder 中打开目录 |
-| `t` / `g` / `d` | 管理标签 / 调整、新建或删除分区 / 原地迁移目录或逻辑映射 |
-| `p` / `R` / `n` / `x` | 置顶 / 重命名对话（同步 `agy` 原生标题或仅别名）/ 编辑备注 / 维护（压缩或删除） |
-| `r` / `?` / `q` | 立即手动刷新 / 打开完整帮助 / 退出 |
+| `Enter` | `cd` into workspace and run `agy --resume` (on a project header: fold/unfold) |
+| `m` / `z` | Toggle Projects ↔ Timeline view / fold or unfold all project groups |
+| `/` / `Ctrl+F` | Live fuzzy search (`Tab` completes `#`/`@`/`sec:`) / toggle FTS5 body search |
+| `f` / `s` / `S` / `v` | Filter drawer / sort picker (field + asc/desc) / flip sort order / toggle detail pane |
+| `y` / `c` / `o` | Copy workspace path / copy `cd '<path>'` / open directory in Finder |
+| `t` / `g` / `d` | Manage tags / assign, create, or delete sections / relocate directory or set override |
+| `p` / `R` / `n` / `x` | Pin / rename conversation (native `agy` title or alias) / edit note / compact or delete |
+| `r` / `?` / `q` | Refresh session list / open full cheatsheet / quit |
 
-> 完整快捷键、行内搜索语法、目录迁移原理、CLI 子命令及配置说明请阅读：👉 **[完整使用手册 (docs/GUIDE.md)](docs/GUIDE.md)**
+> For the complete keybinding table, inline search syntax, relocation internals, CLI subcommands, and configuration reference, see: 👉 **[Full User Guide (docs/GUIDE.md)](docs/GUIDE.md)**
 
-## 界面预览
+## UI Previews
 
-### FTS5 对话正文全文检索与命中片段高亮 (`Ctrl+F`)
-![FTS5 全文检索预览](docs/images/search-fts.png)
+### FTS5 Full-Text Search & Snippet Highlighting (`Ctrl+F`)
+![FTS5 full-text search preview](docs/images/en/search-fts.png)
 
-### 目录原地迁移与附近目录探测 (`d`)
-![目录原地迁移预览](docs/images/relocate.png)
+### In-Place Directory Relocation & Nearby Folder Detection (`d`)
+![Directory relocation preview](docs/images/en/relocate.png)
 
-## 数据安全与平台支持
+## Data Safety & Platform Support
 
-- **只读优先**：日常浏览与检索对 `~/.gemini/antigravity-cli/` 保持严格只读；标签、备注、别名、折叠状态与逻辑覆盖均独立存储在 `~/.config/agys/`。仅在主动执行 `d` 原地迁移或 `x` 压缩/清理时才会写入（原地迁移前强制完整备份至 `~/.config/agys/backups/`）。
-- **平台支持**：支持 macOS 与 Linux。`o` 键在 macOS 默认调用 `open`，Linux 用户可在 `config.toml` 设置 `open_command = "xdg-open"`；剪贴板支持 `pbcopy` 与 OSC 52。
+- **Read-Only by Default**: Browsing and searching never modify `~/.gemini/antigravity-cli/`. Tags, notes, aliases, pins, section overrides, and logical directory mappings live in `~/.config/agys/`. Native files are only touched when you explicitly run `d` (in-place relocation, with mandatory pre-edit backups in `~/.config/agys/backups/`) or `x` (compact/delete via `agy`).
+- **Platforms**: Supports macOS and Linux. Pressing `o` uses `open` on macOS; on Linux, set `open_command = "xdg-open"` in `config.toml`. Clipboard uses `pbcopy` with OSC 52 fallback.
