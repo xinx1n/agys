@@ -44,4 +44,29 @@ func TestLoadOrCreateAndMatchSection(t *testing.T) {
 	if err != nil || added2 {
 		t.Fatalf("expected duplicate AddPathRule false, got added=%v err=%v", added2, err)
 	}
+
+	// AddSection with Chinese name auto-generates unique ID
+	created, err := cfg.AddSection(cfgPath, SectionConfig{Name: "学习"})
+	if err != nil {
+		t.Fatalf("AddSection Chinese failed: %v", err)
+	}
+	if created.ID != "sec-1" || created.Color == "" {
+		t.Fatalf("unexpected created section: %+v", created)
+	}
+
+	// AddSection with reserved or duplicate ID fails
+	if _, err := cfg.AddSection(cfgPath, SectionConfig{ID: "all", Name: "All"}); err == nil {
+		t.Fatal("expected reserved ID 'all' to fail")
+	}
+	if _, err := cfg.AddSection(cfgPath, SectionConfig{ID: "sec-1", Name: "Dup"}); err == nil {
+		t.Fatal("expected duplicate ID 'sec-1' to fail")
+	}
+
+	// DeleteSection removes it and persists
+	if err := cfg.DeleteSection(cfgPath, created.ID); err != nil {
+		t.Fatalf("DeleteSection failed: %v", err)
+	}
+	if _, ok := cfg.FindSection(created.ID); ok {
+		t.Fatalf("expected section %q to be deleted", created.ID)
+	}
 }

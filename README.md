@@ -36,7 +36,7 @@ eval "$(agys config shell-init)"
 - `y` / `Y`：复制项目路径到剪贴板（`Y` 选择多目录）
 - `c` / `C`：复制 `cd '<path>'` / 复制 `agy --resume <id>`
 - `o`：在 Finder 中打开项目目录
-- `t` / `g` / `d`：管理标签 / 调整分区 / 原地迁移会话或项目组目录（自动备份可回滚）或设置逻辑映射
+- `t` / `g` / `d`：管理标签 / 调整、新建或删除分区 / 原地迁移会话或项目组目录（自动备份可回滚）或设置逻辑映射
 - `p` / `r` / `n` / `x`：置顶 / 设置别名 / 编辑备注 / 压缩或清理会话
 - `?` / `q`：查看帮助 / 退出
 
@@ -48,6 +48,8 @@ agys ls --json
 agys search 关键字
 agys path <id-prefix> --copy
 agys tag ls
+agys section ls            # 列出所有分区
+agys section add 学习      # 新建分区
 agys rollback              # 列出目录迁移备份
 agys rollback --latest     # 回滚最近一次目录迁移
 ```

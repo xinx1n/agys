@@ -192,61 +192,146 @@ func (m Model) renderTagModal() (string, int) {
 
 // --- Section Modal ---
 
+type sectionActionKind int
+
+const (
+	secActAssign sectionActionKind = iota
+	secActAddRule
+	secActCreate
+	secActDelete
+)
+
+type sectionModalMode int
+
+const (
+	sectionModeList sectionModalMode = iota
+	sectionModeCreate
+	sectionModeDelete
+)
+
 type sectionAction struct {
-	Label   string
-	SecID   string
-	AddRule bool
+	Kind  sectionActionKind
+	Label string
+	SecID string
 }
 
 type sectionModalState struct {
-	SessionID string
-	Dir       string
-	Options   []sectionAction
-	Cursor    int
+	Mode       sectionModalMode
+	SessionID  string
+	Dir        string
+	Options    []sectionAction
+	Cursor     int
+	NameInput  textinput.Model
+	IDInput    textinput.Model
+	Field      int // 0=Name, 1=ID, 2=Color, 3=AddDirRule
+	ColorIdx   int
+	AddDirRule bool
+	ErrText    string
+	DelCursor  int
+	DelConfirm bool
 }
 
 func (m *Model) openSectionModal() {
-	s, ok := m.selectedSession()
-	if !ok {
-		m.setToastImmediate("请先选中一条具体会话", true)
-		return
+	var sessionID, dir string
+	var isUnassigned, isGroup bool
+
+	if g, ok := m.selectedGroupHeader(); ok {
+		dir = g.Dir
+		isGroup = true
+		isUnassigned = g.SectionID == model.SectionUnassigned
+	} else if s, ok := m.selectedSession(); ok {
+		sessionID = s.Raw.ID
+		dir = s.EffectiveDir
+		isUnassigned = s.SectionID == model.SectionUnassigned
 	}
-	opts := make([]sectionAction, 0, len(m.cfg.Sections)*2+2)
-	for _, sec := range m.cfg.Sections {
-		opts = append(opts, sectionAction{
-			Label: fmt.Sprintf("仅此会话归入 [%s] (%s)", sec.Name, sec.ID),
-			SecID: sec.ID,
-		})
-	}
-	opts = append(opts, sectionAction{
-		Label: "仅此会话设为 [未分类]",
-		SecID: model.SectionUnassigned,
-	})
-	opts = append(opts, sectionAction{
-		Label: "清除手动覆盖（恢复按目录规则自动匹配）",
-		SecID: "",
-	})
-	if s.EffectiveDir != "" {
-		contracted := config.ContractHome(s.EffectiveDir)
+
+	opts := make([]sectionAction, 0, len(m.cfg.Sections)*2+4)
+	if sessionID != "" {
 		for _, sec := range m.cfg.Sections {
 			opts = append(opts, sectionAction{
-				Label:   fmt.Sprintf("将目录 %s/** 加入 [%s] 规则", truncateWidth(contracted, 28), sec.Name),
-				SecID:   sec.ID,
-				AddRule: true,
+				Kind:  secActAssign,
+				Label: fmt.Sprintf("仅此会话归入 [%s] (%s)", sec.Name, sec.ID),
+				SecID: sec.ID,
+			})
+		}
+		opts = append(opts, sectionAction{
+			Kind:  secActAssign,
+			Label: "仅此会话设为 [未分类]",
+			SecID: model.SectionUnassigned,
+		})
+		opts = append(opts, sectionAction{
+			Kind:  secActAssign,
+			Label: "清除手动覆盖（恢复按目录规则自动匹配）",
+			SecID: "",
+		})
+	}
+	if dir != "" {
+		contracted := config.ContractHome(dir)
+		for _, sec := range m.cfg.Sections {
+			opts = append(opts, sectionAction{
+				Kind:  secActAddRule,
+				Label: fmt.Sprintf("将目录 %s/** 加入 [%s] 规则", truncateWidth(contracted, 28), sec.Name),
+				SecID: sec.ID,
 			})
 		}
 	}
+	opts = append(opts, sectionAction{
+		Kind:  secActCreate,
+		Label: "+ 新建分区...",
+	})
+	if len(m.cfg.Sections) > 0 {
+		opts = append(opts, sectionAction{
+			Kind:  secActDelete,
+			Label: "✕ 删除已有分区...",
+		})
+	}
+
+	nameTI := textinput.New()
+	nameTI.Placeholder = "例如: 学习 / 副业 / 研究"
+	nameTI.CharLimit = 32
+	nameTI.Width = 38
+
+	idTI := textinput.New()
+	idTI.Placeholder = "可选，留空自动生成 (如 study)"
+	idTI.CharLimit = 24
+	idTI.Width = 38
 
 	m.activeModal = modalSection
 	m.sectionModal = sectionModalState{
-		SessionID: s.Raw.ID,
-		Dir:       s.EffectiveDir,
-		Options:   opts,
-		Cursor:    0,
+		Mode:       sectionModeList,
+		SessionID:  sessionID,
+		Dir:        dir,
+		Options:    opts,
+		Cursor:     0,
+		NameInput:  nameTI,
+		IDInput:    idTI,
+		ColorIdx:   len(m.cfg.Sections) % len(config.SectionColors),
+		AddDirRule: dir != "" && (isGroup || isUnassigned),
 	}
 }
 
+func (m *Model) enterSectionCreateMode() {
+	m.sectionModal.Mode = sectionModeCreate
+	m.sectionModal.Field = 0
+	m.sectionModal.ErrText = ""
+	m.sectionModal.NameInput.SetValue("")
+	m.sectionModal.IDInput.SetValue("")
+	m.sectionModal.NameInput.Focus()
+	m.sectionModal.IDInput.Blur()
+}
+
 func (m Model) updateSectionModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch m.sectionModal.Mode {
+	case sectionModeCreate:
+		return m.updateSectionCreate(msg)
+	case sectionModeDelete:
+		return m.updateSectionDelete(msg)
+	default:
+		return m.updateSectionList(msg)
+	}
+}
+
+func (m Model) updateSectionList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "q":
 		m.activeModal = modalNone
@@ -263,49 +348,323 @@ func (m Model) updateSectionModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		opt := m.sectionModal.Options[m.sectionModal.Cursor]
-		if opt.AddRule && m.sectionModal.Dir != "" {
-			pattern := config.ContractHome(m.sectionModal.Dir) + "/**"
-			added, err := m.cfg.AddPathRule(m.cfgPath, opt.SecID, pattern)
-			if err != nil {
+		switch opt.Kind {
+		case secActCreate:
+			(&m).enterSectionCreateMode()
+			return m, nil
+		case secActDelete:
+			m.sectionModal.Mode = sectionModeDelete
+			m.sectionModal.DelCursor = 0
+			m.sectionModal.DelConfirm = false
+			return m, nil
+		case secActAddRule:
+			if m.sectionModal.Dir != "" {
+				pattern := config.ContractHome(m.sectionModal.Dir) + "/**"
+				added, err := m.cfg.AddPathRule(m.cfgPath, opt.SecID, pattern)
+				if err != nil {
+					m.activeModal = modalNone
+					return m, m.showToast("写入规则失败: "+err.Error(), true)
+				}
+				if m.sectionModal.SessionID != "" {
+					_ = m.metaStore.SetSectionOverride(m.sectionModal.SessionID, "")
+				}
+				m.reloadMetaAndApply()
 				m.activeModal = modalNone
-				return m, m.showToast("写入规则失败: "+err.Error(), true)
+				if added {
+					return m, m.showToast("已添加目录规则: "+pattern, false)
+				}
+				return m, m.showToast("该目录规则已存在", false)
 			}
-			_ = m.metaStore.SetSectionOverride(m.sectionModal.SessionID, "")
-			m.reloadMetaAndApply()
-			m.activeModal = modalNone
-			if added {
-				return m, m.showToast("已添加目录规则: "+pattern, false)
+		default:
+			if m.sectionModal.SessionID != "" {
+				if err := m.metaStore.SetSectionOverride(m.sectionModal.SessionID, opt.SecID); err != nil {
+					m.activeModal = modalNone
+					return m, m.showToast("更新分区失败: "+err.Error(), true)
+				}
+				m.reloadMetaAndApply()
 			}
-			return m, m.showToast("该目录规则已存在", false)
-		}
-		if err := m.metaStore.SetSectionOverride(m.sectionModal.SessionID, opt.SecID); err != nil {
 			m.activeModal = modalNone
-			return m, m.showToast("更新分区失败: "+err.Error(), true)
+			return m, m.showToast("已更新分区归属", false)
 		}
-		m.reloadMetaAndApply()
-		m.activeModal = modalNone
-		return m, m.showToast("已更新分区归属", false)
 	}
 	return m, nil
 }
 
-func (m Model) renderSectionModal() string {
-	w := min(68, max(44, m.width-8))
-	var sb strings.Builder
-	sb.WriteString(m.theme.SectionHeader.Render("调整分区") + "\n")
-	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
-	for i, opt := range m.sectionModal.Options {
-		focused := i == m.sectionModal.Cursor
-		rail := "  "
-		if focused {
-			rail = m.theme.AccentRail.Render("┃") + " "
-			sb.WriteString(rail + m.theme.TitleSelected.Render(opt.Label) + "\n")
-		} else {
-			sb.WriteString(rail + m.theme.Title.Render(opt.Label) + "\n")
-		}
+func (m Model) updateSectionCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	maxField := 2
+	if m.sectionModal.Dir != "" {
+		maxField = 3
 	}
-	sb.WriteString("\n" + m.theme.MutedText.Render("↑/↓ 选择 · Enter 确认 · Esc 取消"))
-	return m.theme.ModalBox.Width(w).Render(sb.String())
+
+	switch msg.String() {
+	case "esc":
+		m.sectionModal.Mode = sectionModeList
+		m.sectionModal.ErrText = ""
+		m.sectionModal.NameInput.Blur()
+		m.sectionModal.IDInput.Blur()
+		return m, nil
+	case "up", "shift+tab":
+		if m.sectionModal.Field > 0 {
+			m.sectionModal.Field--
+		} else {
+			m.sectionModal.Field = maxField
+		}
+		(&m).syncSectionCreateFocus()
+		return m, nil
+	case "down", "tab":
+		if m.sectionModal.Field < maxField {
+			m.sectionModal.Field++
+		} else {
+			m.sectionModal.Field = 0
+		}
+		(&m).syncSectionCreateFocus()
+		return m, nil
+	case "left":
+		if m.sectionModal.Field == 2 {
+			m.sectionModal.ColorIdx = (m.sectionModal.ColorIdx - 1 + len(config.SectionColors)) % len(config.SectionColors)
+			return m, nil
+		}
+	case "right":
+		if m.sectionModal.Field == 2 {
+			m.sectionModal.ColorIdx = (m.sectionModal.ColorIdx + 1) % len(config.SectionColors)
+			return m, nil
+		}
+	case " ":
+		if m.sectionModal.Field == 3 && m.sectionModal.Dir != "" {
+			m.sectionModal.AddDirRule = !m.sectionModal.AddDirRule
+			return m, nil
+		}
+	case "enter":
+		name := strings.TrimSpace(m.sectionModal.NameInput.Value())
+		if name == "" {
+			m.sectionModal.Field = 0
+			(&m).syncSectionCreateFocus()
+			m.sectionModal.ErrText = "请输入分区名称"
+			return m, nil
+		}
+		var matchPaths []string
+		if m.sectionModal.AddDirRule && m.sectionModal.Dir != "" {
+			matchPaths = []string{config.ContractHome(m.sectionModal.Dir) + "/**"}
+		}
+		created, err := m.cfg.AddSection(m.cfgPath, config.SectionConfig{
+			ID:         strings.TrimSpace(m.sectionModal.IDInput.Value()),
+			Name:       name,
+			Color:      config.SectionColors[m.sectionModal.ColorIdx],
+			MatchPaths: matchPaths,
+		})
+		if err != nil {
+			m.sectionModal.ErrText = err.Error()
+			return m, nil
+		}
+		if m.sectionModal.SessionID != "" {
+			if m.sectionModal.AddDirRule {
+				_ = m.metaStore.SetSectionOverride(m.sectionModal.SessionID, "")
+			} else {
+				_ = m.metaStore.SetSectionOverride(m.sectionModal.SessionID, created.ID)
+			}
+		}
+		m.buildTabs()
+		m.reloadMetaAndApply()
+		m.activeModal = modalNone
+		return m, m.showToast("✓ 已新建分区 ["+created.Name+"]", false)
+	}
+
+	var cmd tea.Cmd
+	if m.sectionModal.Field == 0 {
+		m.sectionModal.NameInput, cmd = m.sectionModal.NameInput.Update(msg)
+		m.sectionModal.ErrText = ""
+	} else if m.sectionModal.Field == 1 {
+		m.sectionModal.IDInput, cmd = m.sectionModal.IDInput.Update(msg)
+		m.sectionModal.ErrText = ""
+	}
+	return m, cmd
+}
+
+func (m *Model) syncSectionCreateFocus() {
+	if m.sectionModal.Field == 0 {
+		m.sectionModal.NameInput.Focus()
+	} else {
+		m.sectionModal.NameInput.Blur()
+	}
+	if m.sectionModal.Field == 1 {
+		m.sectionModal.IDInput.Focus()
+	} else {
+		m.sectionModal.IDInput.Blur()
+	}
+}
+
+func (m Model) updateSectionDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		if m.sectionModal.DelConfirm {
+			m.sectionModal.DelConfirm = false
+			return m, nil
+		}
+		m.sectionModal.Mode = sectionModeList
+		return m, nil
+	case "up", "k":
+		if !m.sectionModal.DelConfirm && m.sectionModal.DelCursor > 0 {
+			m.sectionModal.DelCursor--
+		}
+		return m, nil
+	case "down", "j":
+		if !m.sectionModal.DelConfirm && m.sectionModal.DelCursor < len(m.cfg.Sections)-1 {
+			m.sectionModal.DelCursor++
+		}
+		return m, nil
+	case "enter":
+		if len(m.cfg.Sections) == 0 {
+			m.sectionModal.Mode = sectionModeList
+			return m, nil
+		}
+		if !m.sectionModal.DelConfirm {
+			m.sectionModal.DelConfirm = true
+			return m, nil
+		}
+		target := m.cfg.Sections[m.sectionModal.DelCursor]
+		if err := m.cfg.DeleteSection(m.cfgPath, target.ID); err != nil {
+			m.activeModal = modalNone
+			return m, m.showToast("删除分区失败: "+err.Error(), true)
+		}
+		if m.filter.SectionID == target.ID {
+			m.filter.SectionID = model.SectionAll
+		}
+		m.buildTabs()
+		m.reloadMetaAndApply()
+		m.activeModal = modalNone
+		return m, m.showToast("✓ 已删除分区 ["+target.Name+"]", false)
+	}
+	return m, nil
+}
+
+func (m Model) renderSectionModal() (string, int, int) {
+	w := min(68, max(46, m.width-8))
+	switch m.sectionModal.Mode {
+	case sectionModeCreate:
+		var lines []string
+		lines = append(lines, m.theme.SectionHeader.Render("新建分区"))
+		lines = append(lines, m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))))
+		lines = append(lines, "")
+
+		inputLineRel := -1
+		cursorOff := -1
+
+		// Field 0: Name
+		lines = append(lines, m.theme.MutedText.Render("分区名称"))
+		nameRail := "  "
+		if m.sectionModal.Field == 0 {
+			nameRail = m.theme.AccentRail.Render("┃") + " "
+		}
+		nameView, nameOff := renderBarInputWithOffset(m.sectionModal.NameInput, m.sectionModal.Field == 0, m.theme, m.cursorTracker != nil)
+		if m.sectionModal.Field == 0 {
+			inputLineRel = len(lines)
+			cursorOff = nameOff
+		}
+		lines = append(lines, nameRail+nameView)
+		lines = append(lines, "")
+
+		// Field 1: ID
+		lines = append(lines, m.theme.MutedText.Render("分区 ID（英文标识，留空自动生成）"))
+		idRail := "  "
+		if m.sectionModal.Field == 1 {
+			idRail = m.theme.AccentRail.Render("┃") + " "
+		}
+		idView, idOff := renderBarInputWithOffset(m.sectionModal.IDInput, m.sectionModal.Field == 1, m.theme, m.cursorTracker != nil)
+		if m.sectionModal.Field == 1 {
+			inputLineRel = len(lines)
+			cursorOff = idOff
+		}
+		lines = append(lines, idRail+idView)
+		lines = append(lines, "")
+
+		// Field 2: Color Swatch
+		lines = append(lines, m.theme.MutedText.Render("颜色标记（←/→ 切换）"))
+		colRail := "  "
+		if m.sectionModal.Field == 2 {
+			colRail = m.theme.AccentRail.Render("┃") + " "
+		}
+		var swatches []string
+		for i, hex := range config.SectionColors {
+			dot := lipgloss.NewStyle().Foreground(lipgloss.Color(hex)).Render("●")
+			if i == m.sectionModal.ColorIdx {
+				swatches = append(swatches, lipgloss.NewStyle().Background(m.theme.AccentSoft).Padding(0, 1).Render(dot))
+			} else {
+				swatches = append(swatches, " "+dot+" ")
+			}
+		}
+		lines = append(lines, colRail+strings.Join(swatches, ""))
+
+		// Field 3: Optional Dir Rule
+		if m.sectionModal.Dir != "" {
+			lines = append(lines, "")
+			ruleRail := "  "
+			if m.sectionModal.Field == 3 {
+				ruleRail = m.theme.AccentRail.Render("┃") + " "
+			}
+			dot := m.theme.MutedText.Render("○")
+			if m.sectionModal.AddDirRule {
+				dot = lipgloss.NewStyle().Foreground(m.theme.Success).Render("●")
+			}
+			ruleText := fmt.Sprintf("将目录 %s/** 加入该分区自动规则", truncateWidth(config.ContractHome(m.sectionModal.Dir), 30))
+			if m.sectionModal.Field == 3 {
+				lines = append(lines, ruleRail+dot+" "+m.theme.TitleSelected.Render(ruleText))
+			} else {
+				lines = append(lines, ruleRail+dot+" "+m.theme.Title.Render(ruleText))
+			}
+		}
+
+		if m.sectionModal.ErrText != "" {
+			lines = append(lines, "", lipgloss.NewStyle().Foreground(m.theme.Danger).Render("⚠ "+m.sectionModal.ErrText))
+		}
+		lines = append(lines, "", m.theme.MutedText.Render("Tab/↑/↓ 切换项 · Enter 创建 · Esc 返回"))
+		return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n")), inputLineRel, cursorOff
+
+	case sectionModeDelete:
+		var sb strings.Builder
+		sb.WriteString(m.theme.SectionHeader.Render("删除已有分区") + "\n")
+		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
+		if m.sectionModal.DelConfirm && m.sectionModal.DelCursor < len(m.cfg.Sections) {
+			target := m.cfg.Sections[m.sectionModal.DelCursor]
+			sb.WriteString(lipgloss.NewStyle().Foreground(m.theme.Danger).Bold(true).Render(
+				fmt.Sprintf("⚠ 确认删除分区 [%s] (%s)？不会删除会话，原规则将移至未分类。", target.Name, target.ID),
+			) + "\n\n")
+			sb.WriteString(m.theme.MutedText.Render("按 Enter 确认删除 · Esc 返回"))
+			return m.theme.ModalBox.Width(w).Render(sb.String()), -1, -1
+		}
+		for i, sec := range m.cfg.Sections {
+			focused := i == m.sectionModal.DelCursor
+			rail := "  "
+			if focused {
+				rail = m.theme.AccentRail.Render("┃") + " "
+			}
+			dot := m.theme.SectionDot(sec.Name, sec.Color)
+			info := fmt.Sprintf("(%s · %d 条规则)", sec.ID, len(sec.MatchPaths))
+			if focused {
+				sb.WriteString(rail + dot + " " + m.theme.TitleSelected.Render(info) + "\n")
+			} else {
+				sb.WriteString(rail + dot + " " + m.theme.MutedText.Render(info) + "\n")
+			}
+		}
+		sb.WriteString("\n" + m.theme.MutedText.Render("↑/↓ 选择 · Enter 删除 · Esc 返回"))
+		return m.theme.ModalBox.Width(w).Render(sb.String()), -1, -1
+
+	default:
+		var sb strings.Builder
+		sb.WriteString(m.theme.SectionHeader.Render("调整与管理分区") + "\n")
+		sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", max(20, w-6))) + "\n\n")
+		for i, opt := range m.sectionModal.Options {
+			focused := i == m.sectionModal.Cursor
+			rail := "  "
+			if focused {
+				rail = m.theme.AccentRail.Render("┃") + " "
+				sb.WriteString(rail + m.theme.TitleSelected.Render(opt.Label) + "\n")
+			} else {
+				sb.WriteString(rail + m.theme.Title.Render(opt.Label) + "\n")
+			}
+		}
+		sb.WriteString("\n" + m.theme.MutedText.Render("↑/↓ 选择 · Enter 确认 · Esc 取消"))
+		return m.theme.ModalBox.Width(w).Render(sb.String()), -1, -1
+	}
 }
 
 // --- Filter Drawer Modal ---
@@ -984,7 +1343,7 @@ func (m Model) renderHelpModal() string {
 		"  y / Y              复制项目路径（Y 选择多路径）",
 		"  c / C              复制 cd '<path>'  |  复制 agy --resume 命令",
 		"  o                  在 Finder 中打开项目目录",
-		"  t / g / d          管理标签  |  调整分区  |  原地迁移会话/项目组目录或逻辑映射",
+		"  t / g / d          管理标签  |  调整/新建/删除分区  |  原地迁移目录或逻辑映射",
 		"  p / r / n(N) / x   置顶  |  设置别名  |  编辑备注  |  压缩或清理会话",
 		"  ? / q              打开帮助  |  退出",
 		"",

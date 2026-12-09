@@ -444,6 +444,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		// Forward blink and internal ticks to whichever textinput is currently active.
 		var cmd tea.Cmd
+		if m.activeModal == modalSection && m.sectionModal.Mode == sectionModeCreate {
+			if m.sectionModal.Field == 0 {
+				m.sectionModal.NameInput, cmd = m.sectionModal.NameInput.Update(msg)
+				return m, cmd
+			}
+			if m.sectionModal.Field == 1 {
+				m.sectionModal.IDInput, cmd = m.sectionModal.IDInput.Update(msg)
+				return m, cmd
+			}
+		}
 		if m.activeModal == modalTag {
 			m.tagModal.Input, cmd = m.tagModal.Input.Update(msg)
 			return m, cmd
@@ -1025,18 +1035,24 @@ func (m Model) View() string {
 
 func (m Model) renderWithModalOverlay() string {
 	var modalStr string
+	inputLineRel := -1
 	cursorOff := -1
+	colPad := 3
 	switch m.activeModal {
 	case modalTag:
 		modalStr, cursorOff = m.renderTagModal()
+		inputLineRel = 2
 	case modalSection:
-		modalStr = m.renderSectionModal()
+		modalStr, inputLineRel, cursorOff = m.renderSectionModal()
+		colPad = 5 // border(1) + padLeft(2) + rail("┃ ", 2)
 	case modalFilter:
 		modalStr = m.renderFilterModal()
 	case modalDir:
 		modalStr, cursorOff = m.renderDirModal()
+		inputLineRel = 2
 	case modalInput:
 		modalStr, cursorOff = m.renderInputModal()
+		inputLineRel = 2
 	case modalPaths:
 		modalStr = m.renderPathsModal()
 	case modalMaint:
@@ -1046,13 +1062,13 @@ func (m Model) renderWithModalOverlay() string {
 	}
 
 	if m.cursorTracker != nil {
-		if cursorOff >= 0 {
+		if cursorOff >= 0 && inputLineRel >= 0 {
 			modalW := lipgloss.Width(modalStr)
 			modalH := lipgloss.Height(modalStr)
 			topRow := max(1, (m.height-modalH)/2+1)
 			leftCol := max(1, (m.width-modalW)/2+1)
-			row := min(m.height, topRow+4)
-			col := min(m.width, max(1, leftCol+3+cursorOff))
+			row := min(m.height, topRow+2+inputLineRel)
+			col := min(m.width, max(1, leftCol+colPad+cursorOff))
 			m.cursorTracker.Set(true, row, col)
 		} else {
 			m.cursorTracker.Set(false, 0, 0)
@@ -1654,6 +1670,7 @@ func (m Model) renderFooter() string {
 			{"y", "路径"},
 			{"c", "cd"},
 			{"o", "打开"},
+			{"g", "分区"},
 			{"d", "迁目录"},
 			{"m", "时间线"},
 			{"z", "全折叠"},

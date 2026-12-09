@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,18 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/bmatcuk/doublestar/v4"
 )
+
+// SectionColors provides a curated palette of soft accent colors for new sections.
+var SectionColors = []string{
+	"#60A5FA",
+	"#34D399",
+	"#FBBF24",
+	"#A78BFA",
+	"#F472B6",
+	"#22D3EE",
+	"#FB923C",
+	"#F87171",
+}
 
 // SectionConfig defines a top-level section bucket and its directory matching rules.
 type SectionConfig struct {
@@ -234,4 +247,97 @@ func (c *Config) AddPathRule(cfgPath, sectionID, pattern string) (bool, error) {
 		}
 	}
 	return false, errors.New("section not found: " + sectionID)
+}
+
+// GenerateSectionID derives a unique lowercase ASCII section ID from name.
+func GenerateSectionID(name string, existing []SectionConfig) string {
+	used := map[string]bool{
+		"all":        true,
+		"unassigned": true,
+	}
+	for _, s := range existing {
+		used[strings.ToLower(s.ID)] = true
+	}
+
+	var sb strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			sb.WriteRune(r)
+			lastDash = false
+		} else if (r == '-' || r == '_' || r == ' ') && sb.Len() > 0 && !lastDash {
+			sb.WriteByte('-')
+			lastDash = true
+		}
+	}
+	base := strings.Trim(sb.String(), "-")
+	if base == "" {
+		base = "sec"
+	}
+	if !used[base] && base != "sec" {
+		return base
+	}
+	for i := 1; ; i++ {
+		cand := fmt.Sprintf("%s-%d", base, i)
+		if !used[cand] {
+			return cand
+		}
+	}
+}
+
+// AddSection appends a new section to Config and persists config.toml atomically.
+func (c *Config) AddSection(cfgPath string, sec SectionConfig) (SectionConfig, error) {
+	sec.Name = strings.TrimSpace(sec.Name)
+	if sec.Name == "" {
+		return SectionConfig{}, errors.New("分区名称不能为空")
+	}
+	sec.ID = strings.ToLower(strings.TrimSpace(sec.ID))
+	if sec.ID == "" {
+		sec.ID = GenerateSectionID(sec.Name, c.Sections)
+	}
+	if sec.ID == "all" || sec.ID == "unassigned" {
+		return SectionConfig{}, fmt.Errorf("分区 ID %q 为保留名称", sec.ID)
+	}
+	for _, existing := range c.Sections {
+		if strings.EqualFold(existing.ID, sec.ID) {
+			return SectionConfig{}, fmt.Errorf("分区 ID %q 已存在", sec.ID)
+		}
+	}
+	sec.Color = strings.TrimSpace(sec.Color)
+	if sec.Color == "" {
+		sec.Color = SectionColors[len(c.Sections)%len(SectionColors)]
+	}
+
+	c.Sections = append(c.Sections, sec)
+	if cfgPath != "" {
+		if err := Save(c, cfgPath); err != nil {
+			c.Sections = c.Sections[:len(c.Sections)-1]
+			return SectionConfig{}, err
+		}
+	}
+	return sec, nil
+}
+
+// DeleteSection removes a section by ID and persists config.toml atomically.
+func (c *Config) DeleteSection(cfgPath, sectionID string) error {
+	sectionID = strings.TrimSpace(sectionID)
+	idx := -1
+	for i, s := range c.Sections {
+		if s.ID == sectionID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("未找到分区: %s", sectionID)
+	}
+	prev := append([]SectionConfig(nil), c.Sections...)
+	c.Sections = append(c.Sections[:idx], c.Sections[idx+1:]...)
+	if cfgPath != "" {
+		if err := Save(c, cfgPath); err != nil {
+			c.Sections = prev
+			return err
+		}
+	}
+	return nil
 }

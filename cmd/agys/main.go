@@ -50,6 +50,7 @@ func newRootCmd() *cobra.Command {
 		newSearchCmd(),
 		newPathCmd(),
 		newTagCmd(),
+		newSectionCmd(),
 		newRollbackCmd(),
 		newConfigCmd(),
 	)
@@ -408,6 +409,83 @@ func newTagCmd() *cobra.Command {
 	})
 
 	return tagCmd
+}
+
+func newSectionCmd() *cobra.Command {
+	secCmd := &cobra.Command{
+		Use:     "section",
+		Aliases: []string{"sections"},
+		Short:   "管理分区（列出 / 新建 / 删除）",
+	}
+
+	secCmd.AddCommand(&cobra.Command{
+		Use:   "ls",
+		Short: "列出所有已配置分区",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _, st, err := loadAppContext()
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			for _, sec := range cfg.Sections {
+				fmt.Printf("%-14s %-10s %-9s %s\n", sec.ID, sec.Name, sec.Color, strings.Join(sec.MatchPaths, ", "))
+			}
+			return nil
+		},
+	})
+
+	var (
+		flagID    string
+		flagColor string
+		flagPaths []string
+	)
+	addCmd := &cobra.Command{
+		Use:   "add <name>",
+		Short: "新建分区",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, cfgPath, st, err := loadAppContext()
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			created, err := cfg.AddSection(cfgPath, config.SectionConfig{
+				ID:         flagID,
+				Name:       args[0],
+				Color:      flagColor,
+				MatchPaths: flagPaths,
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Printf("✓ 已新建分区: %s (%s, %s)\n", created.Name, created.ID, created.Color)
+			return nil
+		},
+	}
+	addCmd.Flags().StringVar(&flagID, "id", "", "分区 ID（留空自动生成）")
+	addCmd.Flags().StringVar(&flagColor, "color", "", "颜色十六进制值（如 #A78BFA）")
+	addCmd.Flags().StringSliceVar(&flagPaths, "path", nil, "自动匹配目录 Glob 规则（可多次指定）")
+	secCmd.AddCommand(addCmd)
+
+	secCmd.AddCommand(&cobra.Command{
+		Use:   "rm <id>",
+		Short: "删除分区",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, cfgPath, st, err := loadAppContext()
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			if err := cfg.DeleteSection(cfgPath, args[0]); err != nil {
+				return err
+			}
+			fmt.Printf("✓ 已删除分区: %s\n", args[0])
+			return nil
+		},
+	})
+
+	return secCmd
 }
 
 func newConfigCmd() *cobra.Command {

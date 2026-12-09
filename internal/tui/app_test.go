@@ -820,3 +820,118 @@ func TestDirModalRelocateAndBatchUI(t *testing.T) {
 		t.Fatalf("expected batch relocate option, got:\n%s", vBatch)
 	}
 }
+
+func TestSectionModalCreateAndDelete(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("AGYS_CONFIG_DIR", cfgDir)
+	cfg, cfgPath, err := config.LoadOrCreate()
+	if err != nil {
+		t.Fatalf("LoadOrCreate: %v", err)
+	}
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	tracker := NewCursorTracker()
+	now := time.Now()
+	sessions := model.BuildSessions([]agy.RawSession{
+		{
+			ID:             "s1",
+			Title:          "Study Session",
+			WorkspacePaths: []string{"/Users/demo/study/go"},
+			LastModified:   now,
+			AppDataDir:     "antigravity-cli",
+			StepCount:      5,
+		},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	m := Model{
+		cfg:           cfg,
+		cfgPath:       cfgPath,
+		metaStore:     st,
+		theme:         DefaultTheme(),
+		width:         120,
+		height:        36,
+		collapsed:     make(map[string]bool),
+		excerpts:      make(map[string]string),
+		cursorTracker: tracker,
+		filter:        model.FilterState{GroupByProject: true},
+		allSessions:   sessions,
+	}
+	(&m).buildTabs()
+	m.counts = model.SectionCounts(m.allSessions, false, false)
+	m.filtered = m.allSessions
+	(&m).rebuildEntries()
+
+	// Open 'g' modal and enter "+ 新建分区..."
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	m = updated.(Model)
+	for i, opt := range m.sectionModal.Options {
+		if opt.Kind == secActCreate {
+			m.sectionModal.Cursor = i
+			break
+		}
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.sectionModal.Mode != sectionModeCreate {
+		t.Fatalf("expected sectionModeCreate, got %v", m.sectionModal.Mode)
+	}
+
+	// Type "学习" and verify IME cursor tracker activates on NameInput
+	for _, r := range []rune("学习") {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = updated.(Model)
+	}
+	_ = m.View()
+	active, _, _ := tracker.Snapshot()
+	if !active {
+		t.Fatal("expected IME cursor tracker active on NameInput")
+	}
+
+	// Submit with Enter -> creates section & updates tabs immediately
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected modal to close after creating section, got %v (err=%q)", m.activeModal, m.sectionModal.ErrText)
+	}
+	foundTab := false
+	for _, tab := range m.tabs {
+		if tab.Label == "学习" {
+			foundTab = true
+			break
+		}
+	}
+	if !foundTab {
+		t.Fatalf("expected new section tab '学习' in tabs: %+v", m.tabs)
+	}
+
+	// Open 'g' modal and enter "✕ 删除已有分区..."
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	m = updated.(Model)
+	for i, opt := range m.sectionModal.Options {
+		if opt.Kind == secActDelete {
+			m.sectionModal.Cursor = i
+			break
+		}
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.sectionModal.Mode != sectionModeDelete {
+		t.Fatalf("expected sectionModeDelete, got %v", m.sectionModal.Mode)
+	}
+	// Select last section ("学习") and confirm twice
+	m.sectionModal.DelCursor = len(m.cfg.Sections) - 1
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+
+	for _, tab := range m.tabs {
+		if tab.Label == "学习" {
+			t.Fatalf("expected section '学习' to be deleted from tabs")
+		}
+	}
+}
