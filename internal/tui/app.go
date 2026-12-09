@@ -1012,12 +1012,34 @@ func (m Model) renderSearchBar() string {
 		icon = m.theme.AccentRail.Render("⌕ ")
 	}
 	inputView := renderBarInput(m.searchInput, m.searchFocused, m.theme)
-	content := icon + modeBadge + "  " + inputView + chipStr
+	left := icon + modeBadge + "  " + inputView + chipStr
+
+	boxW := max(20, m.width-2)
+	innerW := max(16, boxW-4) // border(2) + padding(2)
+
+	content := left
+	if m.toastText != "" {
+		maxToastW := max(12, innerW/2)
+		toastMsg := truncateWidth(m.toastText, maxToastW)
+		var toastPill string
+		if m.toastErr {
+			toastPill = m.theme.ToastErr.Render(toastMsg)
+		} else {
+			toastPill = m.theme.ToastOK.Render(toastMsg)
+		}
+		availLeft := max(10, innerW-lipgloss.Width(toastPill)-2)
+		if lipgloss.Width(left) > availLeft {
+			left = truncateWidth(left, availLeft)
+		}
+		gap := max(1, innerW-lipgloss.Width(left)-lipgloss.Width(toastPill))
+		content = left + strings.Repeat(" ", gap) + toastPill
+	}
+
 	boxStyle := m.theme.SearchBox
 	if m.searchFocused {
 		boxStyle = m.theme.SearchBoxOn
 	}
-	return boxStyle.Width(max(20, m.width-2)).Render(content)
+	return boxStyle.Width(boxW).Render(content)
 }
 
 func (m *Model) renderBody() string {
@@ -1476,13 +1498,6 @@ func highlightTerm(line, term string, style lipgloss.Style) string {
 }
 
 func (m Model) renderFooter() string {
-	if m.toastText != "" {
-		msg := truncateWidth(m.toastText, max(10, m.width-4))
-		if m.toastErr {
-			return m.theme.ToastErr.Render(" " + msg + " ")
-		}
-		return m.theme.ToastOK.Render(" " + msg + " ")
-	}
 	hints := []struct{ k, d string }{
 		{"Enter", "恢复"},
 		{"y", "复制路径"},

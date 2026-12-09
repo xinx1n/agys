@@ -273,3 +273,27 @@ func TestFilterModalCleanDesign(t *testing.T) {
 		t.Fatalf("expected redesigned filter modal sections, got:\n%s", view)
 	}
 }
+
+func TestToastInSearchBarKeepsFooterVisible(t *testing.T) {
+	ti := textinput.New()
+	ti.Placeholder = "搜索..."
+	ti.Width = 40
+	m := Model{
+		theme:       DefaultTheme(),
+		width:       120,
+		height:      30,
+		searchInput: ti,
+		toastText:   "✓ 已复制路径: ~/projects/demo",
+	}
+	searchBar := m.renderSearchBar()
+	if !strings.Contains(searchBar, "已复制路径") {
+		t.Fatalf("expected toast inside search bar, got:\n%s", searchBar)
+	}
+	if w := lipgloss.Width(searchBar); w > m.width {
+		t.Fatalf("search bar width %d exceeds %d", w, m.width)
+	}
+	footer := m.renderFooter()
+	if !strings.Contains(footer, "恢复") || !strings.Contains(footer, "分组") {
+		t.Fatalf("expected footer shortcuts to remain visible during toast, got: %q", footer)
+	}
+}
