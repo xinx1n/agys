@@ -1,8 +1,22 @@
-# agys — Terminal Session Manager for Antigravity CLI (`agy`)
+<div align="center">
 
-> **English** | [简体中文](README.zh-CN.md)
+# agys
 
-`agys` is a fast terminal TUI & CLI session manager built for [`agy`](https://antigravity.google) CLI. It solves the friction of finding past conversations at scale, organizing sessions by project/work/personal buckets, and recovering broken workspace paths when project folders are renamed or moved.
+**Terminal Session Manager (TUI & CLI) for [Antigravity CLI (`agy`)](https://antigravity.google)**
+
+Fast fuzzy & FTS5 search, project grouping, sections & tags, and safe session directory recovery — right in your terminal.
+
+[![macOS](https://img.shields.io/badge/macOS-black?logo=apple)](#supported-platforms)
+[![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#supported-platforms)
+[![Arch](https://img.shields.io/badge/Arch-arm64%20%7C%20amd64-475569)](#supported-platforms)
+[![Release](https://img.shields.io/github/v/release/xinx1n/agys?color=2563EB)](https://github.com/xinx1n/agys/releases)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+**English** | [简体中文](README.zh-CN.md)
+
+[Features](#key-features) · [Install](#installation--upgrades) · [Keybindings](#keybindings-cheatsheet) · [Safety](#how-it-works--data-safety) · [Full Guide](docs/GUIDE.md)
+
+</div>
 
 ![agys main preview (Project-grouped view & Session Inspector)](docs/images/en/overview.png)
 
@@ -16,7 +30,7 @@
 
 ## Installation & Upgrades
 
-> Supports **macOS (Apple Silicon / Intel)** and **Linux (amd64 / arm64)**; Windows is not currently supported. Requires `agy` CLI.
+> Requires `agy` CLI. Windows is not currently supported.
 
 ### 1. Homebrew (macOS / Linux recommended)
 ```bash

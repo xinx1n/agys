@@ -1,8 +1,22 @@
-# agys — Antigravity CLI (`agy`) 终端会话管理器
+<div align="center">
 
-> [English](README.md) | **简体中文**
+# agys
 
-`agys` 是专为 [`agy`](https://antigravity.google) CLI 打造的终端 TUI 与 CLI 会话管理工具，解决会话数量增多后难以检索、难以按项目/工作/个人分类以及项目改名/挪位后目录失效的问题。
+**专为 [Antigravity CLI (`agy`)](https://antigravity.google) 打造的终端会话管理器**
+
+项目目录分组、分区与标签整理、FTS5 全文检索、安全修改会话目录与备份回滚，一站式管理终端对话历史。
+
+[![macOS](https://img.shields.io/badge/macOS-black?logo=apple)](#支持的系统与环境)
+[![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#支持的系统与环境)
+[![Arch](https://img.shields.io/badge/Arch-arm64%20%7C%20amd64-475569)](#支持的系统与环境)
+[![Release](https://img.shields.io/github/v/release/xinx1n/agys?color=2563EB)](https://github.com/xinx1n/agys/releases)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+[English](README.md) | **简体中文**
+
+[核心特性](#核心特性) · [安装与升级](#安装与升级) · [快捷键](#高频快捷键速查) · [数据安全](#工作机制与数据安全) · [完整手册](docs/GUIDE.zh-CN.md)
+
+</div>
 
 ![agys 主界面预览（项目分组视图与会话详情）](docs/images/overview.png)
 
@@ -16,7 +30,7 @@
 
 ## 安装与升级
 
-> 支持 **macOS（Apple Silicon / Intel）** 与 **Linux（amd64 / arm64）**，暂不支持 Windows；需本机已安装 `agy` CLI。
+> 需本机已安装 `agy` CLI；暂不支持 Windows。
 
 ### 1. Homebrew（macOS / Linux 推荐）
 ```bash
