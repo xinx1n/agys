@@ -31,12 +31,44 @@ checksum:
   name_template: "checksums.txt"
 
 changelog:
+  use: github
   sort: asc
+  abbrev: 7
+  groups:
+    - title: "Features"
+      regexp: "^.*feat(\\(.+\\))?:.+$"
+      order: 1
+    - title: "Bug Fixes"
+      regexp: "^.*fix(\\(.+\\))?:.+$"
+      order: 2
+    - title: "Improvements"
+      regexp: "^.*(?:refactor|perf)(\\(.+\\))?:.+$"
+      order: 3
+    - title: "Other Changes"
+      order: 999
   filters:
     exclude:
       - "^docs:"
       - "^test:"
       - "^chore:"
+      - "^style:"
+      - "Merge pull request"
+      - "Merge branch"
+
+release:
+  footer: |
+    ---
+    ### Upgrade
+    ```bash
+    # Homebrew
+    brew upgrade agys
+
+    # One-line installer
+    curl -fsSL https://raw.githubusercontent.com/xinx1n/agys/master/scripts/install.sh | sh
+
+    # Go install
+    go install github.com/xinx1n/agys/cmd/agys@{{ .Tag }}
+    ```
 
 brews:
   - name: agys
