@@ -48,10 +48,10 @@ changelog:
       order: 999
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
-      - "^chore:"
-      - "^style:"
+      - "^([0-9a-f]+\\s+)?docs(\\(.+\\))?:"
+      - "^([0-9a-f]+\\s+)?test(\\(.+\\))?:"
+      - "^([0-9a-f]+\\s+)?chore(\\(.+\\))?:"
+      - "^([0-9a-f]+\\s+)?style(\\(.+\\))?:"
       - "Merge pull request"
       - "Merge branch"
 
