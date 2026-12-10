@@ -111,15 +111,16 @@
    - **终端同款 `Tab` 补全**：输入任意路径（支持 `~`）按 `Tab` 补全公共前缀或进入子目录继续补全，支持中文目录部分匹配；
    - **已有项目**：同时列出已有会话的项目目录供选择。
 2. **选择变更方式**：
-   - **`[1] 直接修改 agy 关联目录`（推荐）**：直接更新 `agy` 会话记录中的目录路径（不移动磁盘上的项目文件夹，支持项目组**批量修改**），保留原标题、ID、标签与全部聊天记录，不产生多余 fork；改写前自动将相关文件备份至 `~/.config/agys/backups/<备份ID>/`，且禁止操作运行中（`RUNNING`）的会话。
+   - **`[1] 直接修改 agy 关联目录`（推荐）**：直接更新 `IDLE` 状态 CLI 会话在 `conversations/<id>.db`、`conversation_summaries.db` 与 `jetbox_summaries_proto.pb` 中的目录路径（不移动磁盘上的项目文件夹，支持项目组**批量修改**；App 会话与 `RUNNING` 状态会话会被拦截），保留原标题、ID、标签与全部聊天记录，不产生多余 fork；改写前自动将相关文件快照备份至 `~/.config/agys/backups/<备份ID>/`。
    - **`[2] 仅在 agys 内映射`**：不改动 `agy` 文件，仅在 `agys` 中记录映射目录并在恢复会话时自动附带 `--add-dir <目录>`。
    - **`[3] 清除 agys 目录映射`**：仅在已设置过 `[2]` 时显示，清除映射并恢复原目录。
-3. **随时回滚**：
+3. **备份与回滚**：
    ```bash
    agys rollback              # 列出所有目录修改备份
    agys rollback --latest     # 回滚最近一次修改
    agys rollback <backup-id>  # 回滚指定备份
    ```
+   > 快照包含 `agy` 全局索引库（`conversation_summaries.db`），如发现异常请尽快执行 `agys rollback` 还原，避免覆盖之后新产生的会话索引。
 
 ---
 
@@ -253,6 +254,11 @@ agys version                # 输出版本号、commit 与构建时间
 - `config.toml`：分区定义与路径 Glob 规则、数据源偏好（`default_source = "cli" | "all"`）、`open_command` 等；
 - `meta.db`：SQLite Sidecar 库，存储标签、备注、别名、置顶、手动分区覆盖、逻辑目录映射及 TUI 折叠/视图状态；
 - `backups/`：每次执行 `d` 直接修改 `agy` 关联目录前自动生成的完整快照与 `manifest.json`。
+
+### 读写边界与支持平台
+- **只读机制**：浏览、搜索与后台同步均以 SQLite 只读模式（`mode=ro` + `_query_only=1`）读取 `~/.gemini/antigravity-cli/`，零写入；
+- **显式写入**：仅在主动执行 `d` 直接修改 `agy` 目录（写前快照备份）、`R` 原生重命名（事务 + 原子写，也可按 `Tab` 切为仅 `agys` 别名）或 `x`（透传官方 `agy conversations compact / clean`）时才会改动 `agy` 数据；
+- **支持平台**：macOS（`arm64` / `amd64`）与 Linux（`amd64` / `arm64`），暂不支持 Windows。
 
 `config.toml` 示例：
 ```toml

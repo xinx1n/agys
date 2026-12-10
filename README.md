@@ -11,10 +11,12 @@
 - **Project-Grouped & Timeline Views**: Automatically groups sessions by workspace directory with persistent fold states, or press `m` to toggle a chronological timeline.
 - **Sections + Tags Organization**: Auto-classify `Work / Personal / Temp` in `~/.config/agys/config.toml` via path globs, create/delete sections in-TUI (`g`), and add freeform tags (`t`).
 - **Smart Search & FTS5 Full-Text**: Instant fuzzy search with inline syntax (`#tag`, `@path`, `sec:section`, `ft:body`) and `Tab` autocomplete, plus `Ctrl+F` to toggle SQLite FTS5 conversation body search.
-- **Safe Session Directory Updates & Rollback**: When a folder is renamed or moved, press `d` to auto-detect nearby sibling folders with `Tab` disk completion, update the session's recorded `agy` directory directly with automatic backups (or map it in `agys` only), and revert anytime via `agys rollback`.
+- **Safe Session Directory Updates & Backup Rollback**: When a folder is renamed or moved, press `d` to auto-detect nearby sibling folders with `Tab` disk completion; update `IDLE` CLI sessions' recorded `agy` directory directly (without moving disk folders, backed up to `~/.config/agys/backups/` beforehand and restorable via `agys rollback`), or map it in `agys` only with zero writes to `agy`.
 - **Native UX & Bilingual (`en` / `zh`)**: Full keyboard + mouse support, hardware-cursor IME tracking, 2s background sync, one-key copy/resume, and automatic English/Chinese detection (overridable via `--lang`, `AGYS_LANG`, or `config.toml`).
 
 ## Installation & Upgrades
+
+> Supports **macOS (Apple Silicon / Intel)** and **Linux (amd64 / arm64)**; Windows is not currently supported. Requires `agy` CLI.
 
 ### 1. Homebrew (macOS / Linux recommended)
 ```bash
@@ -76,7 +78,19 @@ eval "$(agys config shell-init)"
 ### Change Session Directory & Nearby Folder Detection (`d`)
 ![Change session directory preview](docs/images/en/relocate.png)
 
-## Data Safety & Platform Support
+## How It Works & Data Safety
 
-- **Read-Only by Default**: Browsing and searching never modify `~/.gemini/antigravity-cli/`. Tags, notes, aliases, pins, section overrides, and `agys`-only directory mappings live in `~/.config/agys/`. Native files are only touched when you explicitly run `d` (updating `agy` directory directly, with mandatory pre-edit backups in `~/.config/agys/backups/`) or `x` (compact/delete via `agy`).
-- **Platforms**: Supports macOS and Linux. Pressing `o` uses `open` on macOS; on Linux, set `open_command = "xdg-open"` in `config.toml`. Clipboard uses `pbcopy` with OSC 52 fallback.
+| Operation | Data Location | Effect on Native `agy` Data | Safety Mechanism |
+| :--- | :--- | :--- | :--- |
+| **Browse / Search / Sync / Tags / Sections / Notes / Map-only** | Reads `~/.gemini/antigravity-cli/`, writes `~/.config/agys/meta.db` | **Strictly read-only** (SQLite `mode=ro` + `_query_only=1`), zero writes | Isolated sidecar store; delete `~/.config/agys/` to uninstall cleanly |
+| **Compact / Delete (`x`)** | Delegates to official `agy` CLI | Runs `agy conversations compact / clean` | Uses official commands (double-confirm delete; `agy` manages compact backups) |
+| **Native Rename (`R` / `agys rename`)** | `annotations/*.pbtxt`, index DB & summary cache | Updates session title (or press `Tab` for `agys`-only alias, zero writes) | SQLite transaction + atomic temp-file replacement |
+| **Direct Directory Update (`d`)** | `IDLE` CLI session DBs & index DB only | Replaces old workspace URI only; never moves disk folders | Blocks `RUNNING` sessions + full pre-edit snapshot in `~/.config/agys/backups/` for `agys rollback` |
+
+> **Note**: Pre-edit snapshots from `d` include `agy`'s global index DB (`conversation_summaries.db`). If anything looks wrong, run `agys rollback` promptly so newer session index entries are not overwritten. To keep `agy` files **100% untouched**, choose **Map in `agys` only** (`d`) and **Alias only** (`R`).
+
+## Supported Platforms
+
+- **macOS**: `arm64` (Apple Silicon) / `amd64` (Intel) — full support (`o` uses `open`; clipboard uses `pbcopy` + OSC 52).
+- **Linux**: `amd64` / `arm64` — prebuilt binaries & Homebrew (`o` supports `open_command = "xdg-open"` in `config.toml`; clipboard uses OSC 52).
+- **Windows**: Not currently supported.

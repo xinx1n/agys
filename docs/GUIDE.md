@@ -77,7 +77,7 @@ Press `t` on a session to toggle existing tags or create new `#tags`.
 
 When a project folder is renamed or moved on disk, `agys` flags it with `✗ Directory missing` and lets you update the session's recorded directory via `d`:
 - **Type & Complete**: Automatically probes nearby sibling folders on disk (`Nearby`), supports `Tab` filesystem completion (`On Disk`), and lists known project directories (`Project`).
-- **Action 1 — Update `agy` directory directly (Recommended)**: Updates the recorded workspace path inside `conversations/*.pb` and `conversation_summaries.db` directly without touching your project files or creating duplicate forked sessions. Automatically backs up every touched `agy` file to `~/.config/agys/backups/<backup-id>/` first so you can undo anytime with `agys rollback <backup-id>` or `agys rollback --latest`.
+- **Action 1 — Update `agy` directory directly (Recommended)**: Updates the recorded workspace path for `IDLE` CLI sessions across `conversations/<id>.db`, `conversation_summaries.db`, and `jetbox_summaries_proto.pb` without moving disk folders or creating duplicate forked sessions (`RUNNING` and App sessions are blocked). Automatically snapshots every touched `agy` file to `~/.config/agys/backups/<backup-id>/` first; if anything looks wrong, run `agys rollback <backup-id>` or `agys rollback --latest` promptly (note: the snapshot includes the global `conversation_summaries.db`, so roll back before creating newer sessions if possible).
 - **Action 2 — Map in `agys` only**: Keeps `agy` files untouched and passes `--add-dir <target>` when resuming.
 - **Batch Update**: Pressing `d` on a project group header updates the directory for all CLI sessions in that group at once.
 
@@ -208,6 +208,11 @@ Default configuration directory is `~/.config/agys/` (overridable via `AGYS_CONF
 - `config.toml`: language preference (`language = "auto" | "en" | "zh"`), sections & path glob rules, `default_source`, `open_command`.
 - `meta.db`: SQLite sidecar storing tags, notes, aliases, pins, section overrides, logical directory overrides, and TUI state (collapsed groups, view mode, sort field/direction).
 - `backups/`: automatic snapshots and `manifest.json` created before updating `agy` directories (`d`).
+
+### Read/Write Boundaries & Platforms
+- **Read-only by default**: Browsing, searching, and background sync open `~/.gemini/antigravity-cli/` with SQLite read-only mode (`mode=ro` + `_query_only=1`).
+- **Explicit writes only**: Native `agy` files are only modified when you explicitly trigger `d` direct directory update (pre-edit snapshot backup), `R` native rename (transaction + atomic write, or press `Tab` for `agys`-only alias), or `x` (delegates to `agy conversations compact / clean`).
+- **Supported platforms**: macOS (`arm64` / `amd64`) and Linux (`amd64` / `arm64`); Windows is not currently supported.
 
 Example `config.toml`:
 ```toml
