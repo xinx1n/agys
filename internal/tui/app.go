@@ -1319,7 +1319,7 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 					if idx > m.scrollOffset {
 						rendered = append(rendered, "")
 					}
-					rendered = append(rendered, m.renderGroupHeaderLine(g, selected, contentW))
+					rendered = append(rendered, m.renderGroupHeaderLine(g, selected, contentW, now))
 				} else if s, ok := m.entrySession(e); ok {
 					rendered = append(rendered, m.renderGroupedSessionLine(s, selected, contentW, now))
 				}
@@ -1360,7 +1360,55 @@ func (m *Model) renderListPane(innerW, outerH int) string {
 	return style.Width(innerW).Height(maxInner).MaxHeight(outerH).Render(strings.Join(lines, "\n"))
 }
 
-func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, contentW int) string {
+func isSameLocalDay(t, now time.Time) bool {
+	if t.IsZero() {
+		return false
+	}
+	y1, m1, d1 := t.In(now.Location()).Date()
+	y2, m2, d2 := now.Date()
+	return y1 == y2 && m1 == m2 && d1 == d2
+}
+
+func (m Model) sessionRightMetric(s model.Session, now time.Time) (string, bool) {
+	switch m.filter.Sort {
+	case model.SortUserInput:
+		return model.FormatSessionTime(s.Raw.LastUserInput, now), isSameLocalDay(s.Raw.LastUserInput, now)
+	case model.SortSize:
+		return s.HumanSize(), s.Raw.DiskSizeBytes >= 10*1024*1024
+	case model.SortSteps:
+		if s.Raw.StepCount <= 0 {
+			return "-", false
+		}
+		return i18n.Tf("%d steps", "%d 步", s.Raw.StepCount), s.Raw.StepCount >= 100
+	default:
+		return model.FormatSessionTime(s.Raw.LastModified, now), isSameLocalDay(s.Raw.LastModified, now)
+	}
+}
+
+func (m Model) groupRightMetric(g model.ProjectGroup, now time.Time) (string, bool) {
+	switch m.filter.Sort {
+	case model.SortUserInput:
+		return model.FormatSessionTime(g.LatestUserInput, now), isSameLocalDay(g.LatestUserInput, now)
+	case model.SortSize:
+		return g.HumanSize(), g.TotalSizeBytes >= 10*1024*1024
+	case model.SortSteps:
+		if g.MaxSteps <= 0 {
+			return "-", false
+		}
+		return i18n.Tf("%d steps", "%d 步", g.MaxSteps), g.MaxSteps >= 100
+	default:
+		return model.FormatSessionTime(g.LatestModified, now), isSameLocalDay(g.LatestModified, now)
+	}
+}
+
+func (m Model) renderMetricStyle(emphasize, selected bool, bg lipgloss.AdaptiveColor) lipgloss.Style {
+	if emphasize {
+		return withBg(m.theme.SecondaryText, bg, selected)
+	}
+	return withBg(m.theme.MutedText, bg, selected)
+}
+
+func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, contentW int, now time.Time) string {
 	bg := m.theme.SelectBg
 	chevron := "▾"
 	if m.collapsed[g.Key] {
@@ -1379,39 +1427,49 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 		prefix = withBg(m.theme.AccentRail, bg, true).Render("┃") + bgStr(" ", bg, true)
 	}
 
-	rightText := i18n.Tf("%d", "%d 条", len(g.Sessions))
-	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightText)
-	rightW := lipgloss.Width(rightPart)
+	countPart := bgStr(" ", bg, selected) + withBg(m.theme.MutedText, bg, selected).Render(fmt.Sprintf("(%d)", len(g.Sessions)))
 
-	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + 2 + lipgloss.Width(secDot)
-	availLeft := max(10, contentW-fixedLeft-rightW-2)
+	rightPart := ""
+	rightW := 0
+	rightReserve := 2
+	if m.collapsed[g.Key] {
+		metricText, emphasize := m.groupRightMetric(g, now)
+		rightPart = m.renderMetricStyle(emphasize, selected, bg).Render(metricText)
+		rightW = lipgloss.Width(rightPart)
+		rightReserve = rightW + 2
+	}
+
+	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + lipgloss.Width(countPart) + 2 + lipgloss.Width(secDot)
+	availLeft := max(10, contentW-fixedLeft-rightReserve)
 
 	parentPart := ""
 	nameMaxW := availLeft
 	if g.ParentDir != "" && availLeft >= 24 {
-		parentMaxW := min(max(8, availLeft/2), 36)
+		parentMaxW := min(max(8, availLeft/2), 44)
 		nameMaxW = max(10, availLeft-parentMaxW-2)
 		if nameW := lipgloss.Width(g.Name); nameW < nameMaxW {
-			parentMaxW = max(parentMaxW, availLeft-nameW-2)
+			parentMaxW = min(44, max(parentMaxW, availLeft-nameW-2))
+		}
+		if used := min(lipgloss.Width(g.Name), nameMaxW) + 2 + parentMaxW; used > availLeft {
+			parentMaxW = max(8, availLeft-min(lipgloss.Width(g.Name), nameMaxW)-2)
 		}
 		parentPart = bgStr("  ", bg, selected) + withBg(m.theme.MutedText, bg, selected).Render(truncateWidth(g.ParentDir, parentMaxW))
 	}
 	nameStr := nameStyle.Render(truncateWidth(g.Name, nameMaxW))
 
-	left := prefix + withBg(m.theme.MutedText, bg, selected).Render(chevron) + bgStr(" ", bg, selected) + pinIcon + nameStr + bgStr("  ", bg, selected) + secDot + parentPart
-	gap := max(1, contentW-lipgloss.Width(left)-rightW)
-	line := left + bgStr(strings.Repeat(" ", gap), bg, selected) + rightPart
-	if pad := contentW - lipgloss.Width(line); pad > 0 {
-		line += bgStr(strings.Repeat(" ", pad), bg, selected)
+	left := prefix + withBg(m.theme.MutedText, bg, selected).Render(chevron) + bgStr(" ", bg, selected) + pinIcon + nameStr + countPart + bgStr("  ", bg, selected) + secDot + parentPart
+	if rightPart != "" {
+		gap := max(1, contentW-lipgloss.Width(left)-rightW)
+		line := left + bgStr(strings.Repeat(" ", gap), bg, selected) + rightPart
+		if pad := contentW - lipgloss.Width(line); pad > 0 {
+			line += bgStr(strings.Repeat(" ", pad), bg, selected)
+		}
+		return line
 	}
-	return line
-}
-
-func formatRightMeta(dateStr, sizeStr string) string {
-	if len(dateStr) <= 5 {
-		return fmt.Sprintf("%5s  %6s", dateStr, sizeStr)
+	if pad := contentW - lipgloss.Width(left); pad > 0 {
+		left += bgStr(strings.Repeat(" ", pad), bg, selected)
 	}
-	return fmt.Sprintf("%s  %6s", dateStr, sizeStr)
+	return left
 }
 
 func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW int, now time.Time) string {
@@ -1448,8 +1506,8 @@ func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW
 		tagStr += bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render(i18n.T("Moved", "改目录"))
 	}
 
-	rightMeta := formatRightMeta(s.HumanAge(now), s.HumanSize())
-	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightMeta)
+	metricText, emphasize := m.sessionRightMetric(s, now)
+	rightPart := m.renderMetricStyle(emphasize, selected, bg).Render(metricText)
 	rightW := lipgloss.Width(rightPart)
 
 	titleMaxW := max(10, contentW-lipgloss.Width(prefix)-lipgloss.Width(statusIcon)-lipgloss.Width(tagStr)-rightW-2)
@@ -1481,8 +1539,8 @@ func (m Model) renderFlatCard(s model.Session, selected bool, contentW int, now 
 	if s.IsRunning {
 		icon += withBg(lipgloss.NewStyle().Foreground(m.theme.Success), bg, selected).Render("● ")
 	}
-	rightMeta := formatRightMeta(s.HumanAge(now), s.HumanSize())
-	rightPart := withBg(m.theme.MutedText, bg, selected).Render(rightMeta)
+	metricText, emphasize := m.sessionRightMetric(s, now)
+	rightPart := m.renderMetricStyle(emphasize, selected, bg).Render(metricText)
 	rightW := lipgloss.Width(rightPart)
 
 	titleMaxW := max(10, contentW-lipgloss.Width(prefix)-lipgloss.Width(icon)-rightW-2)

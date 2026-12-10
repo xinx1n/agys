@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	_ "modernc.org/sqlite"
 )
 
@@ -514,17 +515,94 @@ func TestSelectedRowHighlightNoPatchyBg(t *testing.T) {
 	}
 
 	contentW := 68
-	unselHeader := m.renderGroupHeaderLine(g, false, contentW)
+	unselHeader := m.renderGroupHeaderLine(g, false, contentW, now)
 	if lipgloss.Width(unselHeader) != contentW {
 		t.Fatalf("expected unselected header width %d, got %d", contentW, lipgloss.Width(unselHeader))
 	}
-	selHeader := m.renderGroupHeaderLine(g, true, contentW)
+	selHeader := m.renderGroupHeaderLine(g, true, contentW, now)
 	if lipgloss.Width(selHeader) != contentW {
 		t.Fatalf("expected selected header width %d, got %d", contentW, lipgloss.Width(selHeader))
+	}
+	m.collapsed[g.Key] = true
+	colHeader := m.renderGroupHeaderLine(g, true, contentW, now)
+	if lipgloss.Width(colHeader) != contentW {
+		t.Fatalf("expected collapsed header width %d, got %d", contentW, lipgloss.Width(colHeader))
 	}
 	selSess := m.renderGroupedSessionLine(g.Sessions[0], true, contentW, now)
 	if lipgloss.Width(selSess) != contentW {
 		t.Fatalf("expected selected session width %d, got %d", contentW, lipgloss.Width(selSess))
+	}
+}
+
+func TestListRightMetricMatchesSortAndGroupLayout(t *testing.T) {
+	now := time.Date(2026, 12, 10, 11, 30, 0, 0, time.Local)
+	userTime := time.Date(2026, 12, 9, 18, 45, 0, 0, time.Local)
+	sess := model.Session{
+		DisplayTitle: "测试对话",
+		Raw: agy.RawSession{
+			LastModified:  now,
+			LastUserInput: userTime,
+			DiskSizeBytes: 2 * 1024 * 1024,
+			StepCount:     42,
+		},
+	}
+	g := model.ProjectGroup{
+		Key:             "/tmp/demo-proj",
+		Name:            "demo-proj",
+		ParentDir:       "~/projects",
+		SectionName:     "个人",
+		SectionColor:    "#34D399",
+		Sessions:        []model.Session{sess},
+		TotalSizeBytes:  sess.Raw.DiskSizeBytes,
+		LatestModified:  now,
+		LatestUserInput: userTime,
+		MaxSteps:        42,
+	}
+
+	m := Model{
+		theme:     DefaultTheme(),
+		collapsed: make(map[string]bool),
+		filter:    model.FilterState{Sort: model.SortModified},
+	}
+	contentW := 72
+
+	expanded := ansi.Strip(m.renderGroupHeaderLine(g, false, contentW, now))
+	if !strings.Contains(expanded, "demo-proj (1)") {
+		t.Fatalf("expected count next to project name, got %q", expanded)
+	}
+	if strings.Contains(expanded, "条") || strings.Contains(expanded, "11:30") || strings.Contains(expanded, "2.0MB") {
+		t.Fatalf("expected expanded group header right side to stay clean, got %q", expanded)
+	}
+
+	m.collapsed[g.Key] = true
+	collapsedModified := ansi.Strip(m.renderGroupHeaderLine(g, false, contentW, now))
+	if !strings.Contains(collapsedModified, "demo-proj (1)") || !strings.Contains(collapsedModified, "11:30") {
+		t.Fatalf("expected collapsed header with count and modified time, got %q", collapsedModified)
+	}
+
+	sessModified := ansi.Strip(m.renderGroupedSessionLine(sess, false, contentW, now))
+	if !strings.Contains(sessModified, "11:30") || strings.Contains(sessModified, "2.0MB") {
+		t.Fatalf("expected modified sort session row to show time only, got %q", sessModified)
+	}
+
+	m.filter.Sort = model.SortUserInput
+	sessUser := ansi.Strip(m.renderGroupedSessionLine(sess, false, contentW, now))
+	if !strings.Contains(sessUser, "12-09") || strings.Contains(sessUser, "11:30") {
+		t.Fatalf("expected user-input sort session row to show user-input date, got %q", sessUser)
+	}
+
+	m.filter.Sort = model.SortSize
+	collapsedSize := ansi.Strip(m.renderGroupHeaderLine(g, false, contentW, now))
+	sessSize := ansi.Strip(m.renderGroupedSessionLine(sess, false, contentW, now))
+	if !strings.Contains(collapsedSize, "2.0MB") || strings.Contains(sessSize, "11:30") || !strings.Contains(sessSize, "2.0MB") {
+		t.Fatalf("expected size sort to show size only, got group=%q sess=%q", collapsedSize, sessSize)
+	}
+
+	m.filter.Sort = model.SortSteps
+	collapsedSteps := ansi.Strip(m.renderGroupHeaderLine(g, false, contentW, now))
+	sessSteps := ansi.Strip(m.renderGroupedSessionLine(sess, false, contentW, now))
+	if !strings.Contains(collapsedSteps, "42 步") || !strings.Contains(sessSteps, "42 步") || strings.Contains(sessSteps, "2.0MB") {
+		t.Fatalf("expected steps sort to show step count only, got group=%q sess=%q", collapsedSteps, sessSteps)
 	}
 }
 
