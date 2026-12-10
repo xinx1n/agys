@@ -18,7 +18,8 @@ vet:
 
 install: build
 	mkdir -p $(INSTALL_DIR)
-	cp $(BINARY) $(INSTALL_DIR)/$(BINARY)
+	install -m 755 $(BINARY) $(INSTALL_DIR)/$(BINARY).tmp
+	mv -f $(INSTALL_DIR)/$(BINARY).tmp $(INSTALL_DIR)/$(BINARY)
 
 screenshots:
 	go test -tags screenshots -count=1 -v -run TestGenerateScreenshots ./internal/tui
