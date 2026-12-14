@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/xinx1n/agys/internal/agy"
 	"github.com/xinx1n/agys/internal/config"
@@ -29,6 +30,7 @@ const (
 	modalPaths
 	modalMaint
 	modalSort
+	modalUsage
 	modalHelp
 )
 
@@ -1659,6 +1661,7 @@ func (m Model) renderHelpModal() string {
 		{"d", i18n.T("Change dir (Tab comp)", "修改会话目录（Tab 补全）")},
 		{"v", i18n.T("Toggle detail pane", "显隐右侧详情面板")},
 		{"r", i18n.T("Refresh session list", "刷新会话列表")},
+		{"u", i18n.T("Model quota overview", "查看模型配额概览")},
 		{"? / q", i18n.T("Close help / quit", "关闭帮助 / 退出")},
 	}
 
@@ -1760,4 +1763,116 @@ func (m Model) renderHelpModal() string {
 	addSection(i18n.T("Inline Search Syntax", "行内搜索语法"), append(append([]helpItem{}, syntaxLeft...), syntaxRight...))
 
 	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) updateUsageModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "u", "q":
+		m.activeModal = modalNone
+		return m, nil
+	case "r":
+		return m, m.triggerUsageFetch(true)
+	}
+	return m, nil
+}
+
+func (m Model) renderUsageModal() string {
+	w := min(74, max(52, m.width-6))
+	innerW := w - 6
+	now := time.Now()
+
+	leftHdr := m.theme.SectionHeader.Render(i18n.T("Model Quota Overview", "模型配额概览"))
+	rightText := ""
+	if m.usageLoading {
+		rightText = i18n.T("Refreshing…", "刷新中…")
+	} else if m.usageSnap != nil && !m.usageSnap.FetchedAt.IsZero() {
+		rightText = i18n.Tf("Updated %s", "更新于 %s", m.usageSnap.FetchedAt.In(now.Location()).Format("15:04"))
+	}
+	rightHdr := m.theme.MutedText.Render(rightText)
+	gap := max(2, innerW-lipgloss.Width(leftHdr)-lipgloss.Width(rightHdr))
+
+	lines := []string{
+		leftHdr + strings.Repeat(" ", gap) + rightHdr,
+		m.theme.Divider.Render(strings.Repeat("─", max(20, innerW))),
+	}
+
+	if m.usageSnap == nil {
+		lines = append(lines, "")
+		if m.usageLoading {
+			lines = append(lines, m.theme.MutedText.Render(i18n.T("Fetching quota via official agy usage...", "正在通过官方 agy usage 获取配额...")))
+		} else {
+			lines = append(lines, m.theme.SecondaryText.Render(i18n.T("Quota unavailable", "暂无配额数据")))
+			if m.usageErr != "" {
+				for _, l := range wrapWidth(m.usageErr, max(20, innerW)) {
+					lines = append(lines, m.theme.MutedText.Render(l))
+				}
+			}
+			lines = append(lines, m.theme.MutedText.Render(i18n.T("Requires signed-in Antigravity CLI (not API key mode).", "需使用已登录的 Antigravity CLI（API Key 模式不支持）。")))
+		}
+	} else {
+		for _, g := range m.usageSnap.Groups {
+			lines = append(lines, "", m.theme.GroupTitle.Render(g.Name))
+			desc := strings.TrimSpace(strings.TrimPrefix(g.Description, "Models within this group:"))
+			if desc != "" {
+				lines = append(lines, "  "+m.theme.MutedText.Render(truncateWidth(desc, max(16, innerW-2))))
+			}
+			for _, b := range g.Buckets {
+				lines = append(lines, m.renderUsageBucketRow(b, innerW, now))
+			}
+		}
+		if m.usageErr != "" {
+			lines = append(lines, "", m.theme.MutedText.Render(i18n.T("Last refresh failed (showing cached data).", "上次刷新失败（当前显示缓存数据）。")))
+		}
+	}
+
+	footer := m.theme.KeyCap.Render("r") + " " + m.theme.KeyDesc.Render(i18n.T("refresh", "立即刷新")) +
+		m.theme.FooterSep.Render(" · ") +
+		m.theme.KeyCap.Render("Esc") + " " + m.theme.KeyDesc.Render(i18n.T("close", "关闭"))
+	lines = append(lines, "", footer)
+	return m.theme.ModalBox.Width(w).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) renderUsageBucketRow(b agy.UsageBucket, innerW int, now time.Time) string {
+	var label string
+	switch strings.ToLower(b.Window) {
+	case "5h":
+		label = i18n.T("5h Limit", "5 小时剩余")
+	case "weekly":
+		label = i18n.T("Weekly", "每周剩余  ")
+	default:
+		label = truncateWidth(b.Name, 10)
+	}
+	labelPart := padRightWidth(m.theme.SecondaryText.Render(label), 10)
+
+	pct := b.RemainingPercent()
+	const barW = 18
+	filled := (pct*barW + 50) / 100
+	if pct > 0 && filled == 0 {
+		filled = 1
+	}
+	if filled > barW {
+		filled = barW
+	}
+
+	barColor := m.theme.Success
+	pctStyle := m.theme.SecondaryText
+	switch {
+	case pct < 20:
+		barColor = m.theme.Danger
+		pctStyle = lipgloss.NewStyle().Foreground(m.theme.Danger).Bold(true)
+	case pct < 50:
+		barColor = m.theme.Warning
+		pctStyle = lipgloss.NewStyle().Foreground(m.theme.Warning).Bold(true)
+	}
+
+	bar := lipgloss.NewStyle().Foreground(barColor).Render(strings.Repeat("█", filled)) +
+		m.theme.Divider.Render(strings.Repeat("░", barW-filled))
+	pctPart := pctStyle.Render(fmt.Sprintf("%3d%%", pct))
+	resetPart := m.theme.MutedText.Render(b.FormatReset(now))
+
+	row := fmt.Sprintf("  %s  %s  %s  %s", labelPart, bar, pctPart, resetPart)
+	if lipgloss.Width(row) > innerW {
+		row = truncateWidth(row, innerW)
+	}
+	return row
 }

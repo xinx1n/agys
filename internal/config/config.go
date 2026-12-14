@@ -40,7 +40,13 @@ type Config struct {
 	CLIHome       string          `toml:"cli_home"`
 	AppHome       string          `toml:"app_home"`
 	OpenCommand   string          `toml:"open_command"`
+	ShowUsage     *bool           `toml:"show_usage,omitempty"`
 	Sections      []SectionConfig `toml:"sections"`
+}
+
+// UsageEnabled reports whether TopBar quota display and background usage fetch are enabled.
+func (c *Config) UsageEnabled() bool {
+	return c == nil || c.ShowUsage == nil || *c.ShowUsage
 }
 
 // ConfigDir returns the active agys config directory, honoring AGYS_CONFIG_DIR.

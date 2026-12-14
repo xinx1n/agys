@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"io"
 	"os"
@@ -1383,5 +1384,164 @@ func TestI18nEnglishRendering(t *testing.T) {
 	(&m).openInputModal(inputAlias)
 	if iv, _, _ := m.renderInputModal(); !strings.Contains(iv, "Rename Conversation") {
 		t.Fatalf("unexpected English input modal:\n%s", iv)
+	}
+}
+
+func TestUsageTopBarPillCachingModalAndCooldown(t *testing.T) {
+	cfgDir := t.TempDir()
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	cfg := config.DefaultConfig()
+	m, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	m.width = 140
+	m.height = 40
+
+	fetchCalls := 0
+	mockSnap := &agy.UsageSnapshot{
+		FetchedAt: time.Now(),
+		Groups: []agy.UsageGroup{
+			{
+				Name:        "Gemini Models",
+				Description: "Models within this group: Gemini 4 Neon, Gemini 4 Carbon",
+				Buckets: []agy.UsageBucket{
+					{ID: "gemini-5h", Name: "Five Hour Limit Remaining", Window: "5h", RemainingFraction: 0.81},
+					{ID: "gemini-weekly", Name: "Weekly Limit Remaining", Window: "weekly", RemainingFraction: 0.19},
+				},
+			},
+			{
+				Name:        "Claude and GPT models",
+				Description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+				Buckets: []agy.UsageBucket{
+					{ID: "3p-5h", Name: "Five Hour Limit Remaining", Window: "5h", RemainingFraction: 1.0},
+					{ID: "3p-weekly", Name: "Weekly Limit Remaining", Window: "weekly", RemainingFraction: 1.0},
+				},
+			},
+		},
+	}
+	m.usageFetcher = func(context.Context) (*agy.UsageSnapshot, error) {
+		fetchCalls++
+		return mockSnap, nil
+	}
+
+	// 1. Startup usageStartMsg triggers async fetch; while loading without cache, no stub pill renders.
+	updated, cmd := m.Update(usageStartMsg{})
+	m = updated.(Model)
+	if cmd == nil || fetchCalls != 0 {
+		t.Fatalf("expected async cmd without blocking before execution")
+	}
+	loadingBar := ansi.Strip((&m).renderTopBar())
+	if strings.Contains(loadingBar, "◈") || strings.Contains(loadingBar, "Gemini") || strings.Contains(loadingBar, "…") {
+		t.Fatalf("expected no stub pill while loading without cache, got %q", loadingBar)
+	}
+	msg := cmd()
+	updated, _ = m.Update(msg)
+	m = updated.(Model)
+	if fetchCalls != 1 {
+		t.Fatalf("expected 1 fetch call, got %d", fetchCalls)
+	}
+
+	rawTopBar := (&m).renderTopBar()
+	if !strings.HasSuffix(rawTopBar, " ") || lipgloss.Width(rawTopBar) != m.width {
+		t.Fatalf("expected TopBar width=%d with unstyled trailing space, got width=%d", m.width, lipgloss.Width(rawTopBar))
+	}
+	topBar := ansi.Strip(rawTopBar)
+	if !strings.Contains(topBar, "u Gemini 81%/19%") {
+		t.Fatalf("expected Gemini pill in TopBar, got %q", topBar)
+	}
+	if !m.usageRegion.Active {
+		t.Fatalf("expected usageRegion active")
+	}
+
+	// Medium and compact fallbacks when width shrinks.
+	foundMedium, foundCompact := false, false
+	for w := 80; w <= 140; w++ {
+		m.width = w
+		bar := ansi.Strip((&m).renderTopBar())
+		if strings.Contains(bar, "u G 81%/19%") && !strings.Contains(bar, "u Gemini 81%/19%") {
+			foundMedium = true
+		}
+		if strings.Contains(bar, "u G 19%") && !strings.Contains(bar, "u G 81%/19%") {
+			foundCompact = true
+		}
+	}
+	if !foundMedium || !foundCompact {
+		t.Fatalf("expected medium (u G 81%%/19%%) and compact (u G 19%%) fallbacks, got medium=%v compact=%v", foundMedium, foundCompact)
+	}
+	m.width = 140
+	_ = (&m).renderTopBar()
+
+	// 2. Pressing 'r' within cooldown should NOT re-fetch usage.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(Model)
+	if m.usageLoading {
+		t.Fatalf("expected 'r' within cooldown not to trigger usage fetch")
+	}
+
+	// 3. Clicking usageRegion opens modalUsage showing both Gemini and Claude/GPT groups.
+	clickX := m.usageRegion.StartX
+	updated, _ = m.Update(tea.MouseMsg{X: clickX, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if mp, ok := updated.(*Model); ok {
+		m = *mp
+	} else {
+		m = updated.(Model)
+	}
+	if m.activeModal != modalUsage {
+		t.Fatalf("expected modalUsage on click, got %v", m.activeModal)
+	}
+	modalView := ansi.Strip(m.renderUsageModal())
+	for _, want := range []string{"Gemini Models", "Claude and GPT models", "81%", "19%", "100%"} {
+		if !strings.Contains(modalView, want) {
+			t.Fatalf("expected %q in usage modal, got:\n%s", want, modalView)
+		}
+	}
+
+	// 4. Pressing 'r' inside modalUsage forces a refresh even inside cooldown.
+	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(Model)
+	if cmd == nil {
+		t.Fatalf("expected manual refresh cmd inside modalUsage")
+	}
+	updated, _ = m.Update(cmd())
+	m = updated.(Model)
+	if fetchCalls != 2 {
+		t.Fatalf("expected 2 fetch calls after manual modal refresh, got %d", fetchCalls)
+	}
+
+	// 5. Rebuilding NewModel loads cached usage immediately from meta.db.
+	m2, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel reload: %v", err)
+	}
+	if m2.usageSnap == nil || len(m2.usageSnap.Groups) != 2 {
+		t.Fatalf("expected cached usageSnap loaded on startup")
+	}
+
+	// 6. show_usage = false hides TopBar pill and skips startup fetch.
+	disabled := false
+	cfgDisabled := config.DefaultConfig()
+	cfgDisabled.ShowUsage = &disabled
+	m3, err := NewModel(cfgDisabled, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel disabled: %v", err)
+	}
+	m3.width = 140
+	m3.usageFetcher = func(context.Context) (*agy.UsageSnapshot, error) {
+		t.Fatal("usageFetcher must not run when show_usage=false")
+		return nil, nil
+	}
+	updated, cmd = m3.Update(usageStartMsg{})
+	m3 = updated.(Model)
+	if cmd != nil {
+		t.Fatalf("expected nil cmd when show_usage=false")
+	}
+	if bar := ansi.Strip((&m3).renderTopBar()); strings.Contains(bar, "Gemini") || strings.Contains(bar, "G 81%") || strings.Contains(bar, "G 19%") {
+		t.Fatalf("expected no usage pill when show_usage=false, got %q", bar)
 	}
 }

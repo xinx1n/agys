@@ -29,6 +29,8 @@ type Theme struct {
 	TabInactive    lipgloss.Style
 	HeaderPill     lipgloss.Style
 	HeaderPillOn   lipgloss.Style
+	UsageWarn      lipgloss.Style
+	UsageDanger    lipgloss.Style
 	SearchBox      lipgloss.Style
 	SearchBoxOn    lipgloss.Style
 	Panel          lipgloss.Style
@@ -113,6 +115,16 @@ func DefaultTheme() Theme {
 			Bold(true).
 			Foreground(accent).
 			Background(accentSoft).
+			Padding(0, 1),
+
+		UsageWarn: lipgloss.NewStyle().
+			Foreground(warning).
+			Background(surface).
+			Padding(0, 1),
+
+		UsageDanger: lipgloss.NewStyle().
+			Foreground(danger).
+			Background(dangerSoft).
 			Padding(0, 1),
 
 		SearchBox: lipgloss.NewStyle().

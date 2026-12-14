@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -76,6 +79,25 @@ type maintDoneMsg struct {
 	err     error
 }
 
+const (
+	usageFetchTimeout    = 20 * time.Second
+	usageRefreshCooldown = 20 * time.Second
+)
+
+type usageStartMsg struct{}
+
+type usageFetchedMsg struct {
+	snap   *agy.UsageSnapshot
+	err    error
+	manual bool
+}
+
+type usageRegion struct {
+	StartX int
+	EndX   int
+	Active bool
+}
+
 // Model is the root Bubble Tea model for agys.
 type Model struct {
 	cfg       *config.Config
@@ -131,6 +153,13 @@ type Model struct {
 	lastDataFP    string
 	cursorTracker *CursorTracker
 
+	usageSnap    *agy.UsageSnapshot
+	usageLoading bool
+	usageErr     string
+	usageLastTry time.Time
+	usageRegion  usageRegion
+	usageFetcher func(context.Context) (*agy.UsageSnapshot, error)
+
 	pendingLaunch *LaunchAction
 }
 
@@ -163,15 +192,24 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 	}
 
 	m := Model{
-		cfg:         cfg,
-		cfgPath:     cfgPath,
-		metaStore:   metaStore,
-		theme:       DefaultTheme(),
-		filter:      initialFilter,
-		searchInput: ti,
-		showPreview: true,
-		collapsed:   collapsed,
-		excerpts:    make(map[string]string),
+		cfg:          cfg,
+		cfgPath:      cfgPath,
+		metaStore:    metaStore,
+		theme:        DefaultTheme(),
+		filter:       initialFilter,
+		searchInput:  ti,
+		showPreview:  true,
+		collapsed:    collapsed,
+		excerpts:     make(map[string]string),
+		usageFetcher: agy.FetchUsage,
+	}
+	if metaStore != nil && cfg.UsageEnabled() {
+		if raw, ok, err := metaStore.GetUIState("usage_cache"); err == nil && ok && raw != "" {
+			var cached agy.UsageSnapshot
+			if json.Unmarshal([]byte(raw), &cached) == nil && len(cached.Groups) > 0 {
+				m.usageSnap = &cached
+			}
+		}
 	}
 	(&m).buildTabs()
 	if err := (&m).reloadAllSessions(); err != nil {
@@ -407,8 +445,31 @@ func autoRefreshTickCmd() tea.Cmd {
 	})
 }
 
+func (m *Model) triggerUsageFetch(force bool) tea.Cmd {
+	if !force && m.cfg != nil && !m.cfg.UsageEnabled() {
+		return nil
+	}
+	if m.usageFetcher == nil || m.usageLoading {
+		return nil
+	}
+	if !force && !m.usageLastTry.IsZero() && time.Since(m.usageLastTry) < usageRefreshCooldown {
+		return nil
+	}
+	m.usageLoading = true
+	m.usageLastTry = time.Now()
+	fetcher := m.usageFetcher
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), usageFetchTimeout)
+		defer cancel()
+		snap, err := fetcher(ctx)
+		return usageFetchedMsg{snap: snap, err: err, manual: force}
+	}
+}
+
 func (m Model) Init() tea.Cmd {
-	return autoRefreshTickCmd()
+	return tea.Batch(autoRefreshTickCmd(), func() tea.Msg {
+		return usageStartMsg{}
+	})
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -455,6 +516,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.showToast(i18n.T("✓ Session deleted", "✓ 已删除会话"), false)
 		}
 		return m, m.showToast(i18n.T("✓ Session compacted", "✓ 已压缩会话"), false)
+
+	case usageStartMsg:
+		if m.filter.SectionID != model.SectionAll {
+			m.syncTabTitle()
+		}
+		return m, m.triggerUsageFetch(false)
+
+	case usageFetchedMsg:
+		m.usageLoading = false
+		if msg.err == nil && msg.snap != nil {
+			m.usageSnap = msg.snap
+			m.usageErr = ""
+			if m.metaStore != nil {
+				if b, err := json.Marshal(msg.snap); err == nil {
+					_ = m.metaStore.SetUIState("usage_cache", string(b))
+				}
+			}
+		} else if msg.err != nil {
+			m.usageErr = msg.err.Error()
+		}
+		return m, nil
 
 	case tea.MouseMsg:
 		if m.activeModal != modalNone {
@@ -522,6 +604,8 @@ func (m Model) updateModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateMaintModal(msg)
 	case modalSort:
 		return m.updateSortModal(msg)
+	case modalUsage:
+		return m.updateUsageModal(msg)
 	case modalHelp:
 		if msg.String() == "esc" || msg.String() == "?" || msg.String() == "？" || msg.String() == "q" {
 			m.activeModal = modalNone
@@ -743,6 +827,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if idx >= 0 && idx < len(m.tabs) {
 			m.filter.SectionID = m.tabs[idx].ID
 			m.applyFilter()
+			m.syncTabTitle()
 		}
 		return m, nil
 
@@ -880,6 +965,13 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showPreview = !m.showPreview
 		return m, nil
 
+	case "u":
+		m.activeModal = modalUsage
+		if m.usageSnap == nil && !m.usageLoading {
+			return m, m.triggerUsageFetch(true)
+		}
+		return m, nil
+
 	case "r":
 		m.excerpts = make(map[string]string)
 		if err := m.reloadAllSessions(); err != nil {
@@ -888,7 +980,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.cfg != nil {
 			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 		}
-		return m, m.showToast(i18n.T("✓ Session list refreshed", "✓ 已刷新会话列表"), false)
+		return m, tea.Batch(m.showToast(i18n.T("✓ Session list refreshed", "✓ 已刷新会话列表"), false), m.triggerUsageFetch(false))
 	}
 	return m, nil
 }
@@ -921,8 +1013,16 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				if msg.X >= tr.StartX && msg.X <= tr.EndX {
 					m.filter.SectionID = tr.ID
 					m.applyFilter()
+					m.syncTabTitle()
 					return m, nil
 				}
+			}
+			if m.usageRegion.Active && msg.X >= m.usageRegion.StartX && msg.X <= m.usageRegion.EndX {
+				m.activeModal = modalUsage
+				if m.usageSnap == nil && !m.usageLoading {
+					return m, m.triggerUsageFetch(true)
+				}
+				return m, nil
 			}
 		}
 		// Click inside list pane using exact rendered entry hitboxes
@@ -975,6 +1075,24 @@ func (m *Model) cycleTab(dir int) {
 	next := (cur + dir + len(m.tabs)) % len(m.tabs)
 	m.filter.SectionID = m.tabs[next].ID
 	m.applyFilter()
+	m.syncTabTitle()
+}
+
+func (m Model) syncTabTitle() {
+	if !agy.IsTerminalFile(os.Stdout) {
+		return
+	}
+	if m.filter.SectionID == model.SectionAll {
+		agy.SetTerminalTitle(os.Stdout, i18n.T("agys · Sessions", "agys · 会话"))
+		return
+	}
+	for _, t := range m.tabs {
+		if t.ID == m.filter.SectionID {
+			agy.SetTerminalTitle(os.Stdout, "agys · "+t.Label)
+			return
+		}
+	}
+	agy.SetTerminalTitle(os.Stdout, i18n.T("agys · Sessions", "agys · 会话"))
 }
 
 func (m Model) listViewportHeight() int {
@@ -1117,6 +1235,8 @@ func (m Model) renderWithModalOverlay() string {
 		modalStr = m.renderMaintModal()
 	case modalSort:
 		modalStr = m.renderSortModal()
+	case modalUsage:
+		modalStr = m.renderUsageModal()
 	case modalHelp:
 		modalStr = m.renderHelpModal()
 	}
@@ -1168,17 +1288,86 @@ func (m *Model) renderTopBar() string {
 	if m.filter.IncludeApp {
 		srcPill = "CLI+App"
 	}
-	right := strings.Join([]string{
+	baseRight := strings.Join([]string{
 		m.theme.HeaderPill.Render(viewPill),
 		m.theme.HeaderPill.Render(srcPill),
 		m.theme.HeaderPill.Render(m.filter.Sort.LabelWithOrder(m.filter.SortAsc)),
 	}, " ")
 
-	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 1 {
-		return truncateWidth(left+" "+right, m.width)
+	availW := m.width
+	trailing := ""
+	if m.width > 1 {
+		availW = m.width - 1
+		trailing = " "
 	}
-	return left + strings.Repeat(" ", gap) + right
+
+	right := baseRight
+	m.usageRegion = usageRegion{}
+	hasUsagePill := false
+	if m.cfg == nil || m.cfg.UsageEnabled() {
+		for tier := 0; tier <= 2; tier++ {
+			pill, ok := m.buildUsagePill(tier)
+			if !ok {
+				break
+			}
+			if availW <= 0 || lipgloss.Width(left)+1+lipgloss.Width(baseRight)+1+lipgloss.Width(pill) <= availW {
+				right = baseRight + " " + pill
+				hasUsagePill = true
+				break
+			}
+		}
+	}
+
+	gap := availW - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		return truncateWidth(left+" "+right, availW) + trailing
+	}
+	if hasUsagePill {
+		rightStartX := lipgloss.Width(left) + gap
+		m.usageRegion = usageRegion{
+			StartX: rightStartX + lipgloss.Width(baseRight) + 1,
+			EndX:   rightStartX + lipgloss.Width(right) - 1,
+			Active: true,
+		}
+	}
+	return left + strings.Repeat(" ", gap) + right + trailing
+}
+
+func (m Model) buildUsagePill(tier int) (string, bool) {
+	if m.usageSnap == nil {
+		return "", false
+	}
+	fiveH, weekly, minPct, ok := m.usageSnap.GeminiSummary()
+	if !ok {
+		return "", false
+	}
+
+	var text string
+	switch tier {
+	case 0:
+		if fiveH != nil && weekly != nil {
+			text = fmt.Sprintf("u Gemini %d%%/%d%%", fiveH.RemainingPercent(), weekly.RemainingPercent())
+		} else {
+			text = fmt.Sprintf("u Gemini %d%%", minPct)
+		}
+	case 1:
+		if fiveH != nil && weekly != nil {
+			text = fmt.Sprintf("u G %d%%/%d%%", fiveH.RemainingPercent(), weekly.RemainingPercent())
+		} else {
+			text = fmt.Sprintf("u G %d%%", minPct)
+		}
+	default:
+		text = fmt.Sprintf("u G %d%%", minPct)
+	}
+
+	style := m.theme.HeaderPill
+	switch {
+	case minPct < 20:
+		style = m.theme.UsageDanger
+	case minPct < 50:
+		style = m.theme.UsageWarn
+	}
+	return style.Render(text), true
 }
 
 func (m Model) renderSearchBar() string {
