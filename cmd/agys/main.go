@@ -76,10 +76,11 @@ func main() {
 
 func newRootCmd() *cobra.Command {
 	var (
-		flagAll     bool
-		flagSection string
-		flagDirFile string
-		flagLang    string
+		flagAll        bool
+		flagSection    string
+		flagDirFile    string
+		flagLaunchFile string
+		flagLang       string
 	)
 
 	ver, _, _ := resolveVersionInfo()
@@ -89,11 +90,13 @@ func newRootCmd() *cobra.Command {
 		Short:   i18n.T("Terminal session manager for Antigravity CLI (agy)", "Antigravity CLI (agy) 终端会话管理器"),
 		Long:    i18n.T("agys — Terminal TUI & CLI to search, organize, change session directories, and resume agy CLI sessions.", "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTUI(flagAll, flagSection, flagDirFile)
+			return runTUI(flagAll, flagSection, flagDirFile, flagLaunchFile)
 		},
 	}
 
 	root.PersistentFlags().StringVar(&flagLang, "lang", "", i18n.T("Language override: auto|en|zh", "界面与输出语言: auto|en|zh"))
+	root.PersistentFlags().StringVar(&flagLaunchFile, "launch-file", "", i18n.T("Write resume launch spec to file for parent shell execution", "将恢复会话参数写入该文件（供 shell wrapper 在父终端 cd 并启动 agy）"))
+	_ = root.PersistentFlags().MarkHidden("launch-file")
 	root.Flags().BoolVar(&flagAll, "all", false, i18n.T("Include Antigravity App sessions", "同时显示 Antigravity App 会话"))
 	root.Flags().StringVarP(&flagSection, "section", "s", "", i18n.T("Initial section ID", "初始选中的分区 ID"))
 	root.Flags().StringVar(&flagDirFile, "dir-file", "", i18n.T("Write target dir to file before resuming (for shell wrapper)", "退出恢复会话前将目标目录写入该文件（供 shell wrapper 使用）"))
@@ -140,7 +143,17 @@ func loadAppContext() (*config.Config, string, *store.Store, error) {
 	return cfg, cfgPath, st, nil
 }
 
-func runTUI(includeApp bool, sectionID, dirFile string) error {
+func writeLaunchFile(path, workDir, sessionID, addDir string) error {
+	cleanLine := func(s string) string {
+		s = strings.ReplaceAll(s, "\r", "")
+		s = strings.ReplaceAll(s, "\n", "")
+		return s
+	}
+	content := cleanLine(workDir) + "\n" + cleanLine(sessionID) + "\n" + cleanLine(addDir) + "\n"
+	return os.WriteFile(path, []byte(content), 0o600)
+}
+
+func runTUI(includeApp bool, sectionID, dirFile, launchFile string) error {
 	cfg, cfgPath, st, err := loadAppContext()
 	if err != nil {
 		return err
@@ -168,6 +181,22 @@ func runTUI(includeApp bool, sectionID, dirFile string) error {
 	cw := tui.NewCursorSyncWriter(os.Stdout, tracker)
 	defer cw.Restore()
 
+	launched := false
+	if agy.IsTerminalFile(os.Stdout) {
+		agy.PushTerminalTitle(os.Stdout)
+		agy.SetTerminalTitle(os.Stdout, i18n.T("agys · Sessions", "agys · 会话"))
+		defer func() {
+			if !launched {
+				cwd, _ := os.Getwd()
+				fallback := config.ContractHome(cwd)
+				if fallback == "" {
+					fallback = "zsh"
+				}
+				agy.RestoreTerminalTitle(os.Stdout, fallback)
+			}
+		}()
+	}
+
 	p := tea.NewProgram(m, tea.WithOutput(cw), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	finalModel, err := p.Run()
 	if err != nil {
@@ -187,11 +216,27 @@ func runTUI(includeApp bool, sectionID, dirFile string) error {
 		_ = os.WriteFile(dirFile, []byte(launch.WorkDir), 0o600)
 	}
 
-	// Close sidecar DB before exec-ing into agy.
+	// Close sidecar DB before launching agy.
 	_ = st.Close()
 
 	switch launch.Kind {
 	case tui.LaunchResume:
+		if launchFile != "" {
+			launched = true
+			if agy.IsTerminalFile(os.Stdout) {
+				absDir := ""
+				if launch.WorkDir != "" {
+					if a, err := filepath.Abs(launch.WorkDir); err == nil {
+						absDir = a
+					} else {
+						absDir = filepath.Clean(launch.WorkDir)
+					}
+				}
+				agy.HandoffTerminalForAgy(os.Stdout, absDir)
+			}
+			return writeLaunchFile(launchFile, launch.WorkDir, launch.ID, launch.AddDir)
+		}
+		launched = true
 		return agy.ExecResume(launch.ID, launch.WorkDir, launch.AddDir)
 	}
 	return nil
@@ -613,17 +658,33 @@ func newConfigCmd() *cobra.Command {
 
 	cfgCmd.AddCommand(&cobra.Command{
 		Use:   "shell-init",
-		Short: i18n.T("Print zsh wrapper function (cd parent shell on exit)", "输出 zsh wrapper 函数（退出 agy 后父终端留在目标项目目录）"),
+		Short: i18n.T("Print zsh wrapper function (cd parent shell on exit)", "输出 zsh wrapper 函数（在父终端 cd 并启动 agy，终端侧边栏路径实时同步）"),
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Print(`# Add to ~/.zshrc: eval "$(agys config shell-init)"
 agys() {
-  local dir_file target
-  dir_file=$(mktemp -t agys-dir)
-  command agys --dir-file "$dir_file" "$@"
+  local launch_file work_dir session_id add_dir
+  launch_file=$(mktemp -t agys-launch)
+  command agys --launch-file "$launch_file" "$@"
   local rc=$?
-  target=$(cat "$dir_file" 2>/dev/null)
-  rm -f "$dir_file"
-  [[ -n "$target" && -d "$target" ]] && cd "$target"
+  if [[ -s "$launch_file" ]]; then
+    {
+      IFS= read -r work_dir
+      IFS= read -r session_id
+      IFS= read -r add_dir
+    } < "$launch_file"
+  fi
+  rm -f "$launch_file"
+  if [[ -n "$work_dir" && -d "$work_dir" ]]; then
+    cd "$work_dir" || return $?
+  fi
+  if [[ -n "$session_id" ]]; then
+    if [[ -n "$add_dir" ]]; then
+      agy --resume "$session_id" --add-dir "$add_dir"
+    else
+      agy --resume "$session_id"
+    fi
+    return $?
+  fi
   return $rc
 }
 `)

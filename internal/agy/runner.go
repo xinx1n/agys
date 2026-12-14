@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -31,7 +32,19 @@ func ExecResume(id, workDir, addDir string) error {
 			if err := os.Chdir(workDir); err != nil {
 				return fmt.Errorf(i18n.T("failed to chdir (%s): %w", "切换目录失败 (%s): %w"), workDir, err)
 			}
+			absDir, err := filepath.Abs(workDir)
+			if err != nil {
+				absDir = filepath.Clean(workDir)
+			}
+			_ = os.Setenv("PWD", absDir)
+			if IsTerminalFile(os.Stdout) {
+				HandoffTerminalForAgy(os.Stdout, absDir)
+			}
+		} else if IsTerminalFile(os.Stdout) {
+			HandoffTerminalForAgy(os.Stdout, "")
 		}
+	} else if IsTerminalFile(os.Stdout) {
+		HandoffTerminalForAgy(os.Stdout, "")
 	}
 	args := ResumeArgs(id, addDir)
 	return syscall.Exec(agyBin, args, os.Environ())
