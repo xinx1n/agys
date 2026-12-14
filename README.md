@@ -26,6 +26,7 @@ Fast fuzzy & FTS5 search, project grouping, sections & tags, and safe session di
 - **Sections + Tags Organization**: Auto-classify `Work / Personal / Temp` in `~/.config/agys/config.toml` via path globs, create/delete sections in-TUI (`g`), and add freeform tags (`t`).
 - **Smart Search & FTS5 Full-Text**: Instant fuzzy search with inline syntax (`#tag`, `@path`, `sec:section`, `ft:body`) and `Tab` autocomplete, plus `Ctrl+F` to toggle SQLite FTS5 conversation body search.
 - **Safe Session Directory Updates & Backup Rollback**: When a folder is renamed or moved, press `d` to auto-detect nearby sibling folders with `Tab` disk completion; update `IDLE` CLI sessions' recorded `agy` directory directly (without moving disk folders, backed up to `~/.config/agys/backups/` beforehand and restorable via `agys rollback`), or map it in `agys` only with zero writes to `agy`.
+- **Official Model Quota Overview (`u`)**: Shows a compact Gemini remaining-quota pill in the top-right (`u Gemini 84%/42%`, auto-shortening on narrow windows); press `u` (or click the pill) to view all model groups with progress bars and local reset times. Powered strictly by the official `agy usage --json` CLI and cached in `meta.db` (`show_usage = false` to disable).
 - **Native UX & Bilingual (`en` / `zh`)**: Full keyboard + mouse support, hardware-cursor IME tracking, 2s background sync, one-key copy/resume, and automatic English/Chinese detection (overridable via `--lang`, `AGYS_LANG`, or `config.toml`).
 
 ## Installation & Upgrades
@@ -64,7 +65,7 @@ Check installed version:
 agys --version
 ```
 
-Optionally add to `~/.zshrc` so exiting `agy` leaves your parent shell in the target project directory:
+Optionally add to `~/.zshrc` so resuming a session immediately updates your shell & terminal tab directory (and keeps it there after exiting `agy`):
 ```zsh
 eval "$(agys config shell-init)"
 ```
@@ -80,7 +81,7 @@ eval "$(agys config shell-init)"
 | `y` / `c` / `o` | Copy workspace path / copy `cd '<path>'` / open directory in Finder |
 | `t` / `g` / `d` | Manage tags / assign, create, or delete sections / change session directory or map in `agys` |
 | `p` / `R` / `n` / `x` | Pin / rename conversation (native `agy` title or alias) / edit note / compact or delete |
-| `r` / `?` / `q` | Refresh session list / open full cheatsheet / quit |
+| `r` / `u` / `?` / `q` | Refresh session list & quota / model quota overview / open full cheatsheet / quit |
 
 > For the complete keybinding table, inline search syntax, directory update internals, CLI subcommands, and configuration reference, see: 👉 **[Full User Guide (docs/GUIDE.md)](docs/GUIDE.md)**
 
@@ -92,11 +93,15 @@ eval "$(agys config shell-init)"
 ### Change Session Directory & Nearby Folder Detection (`d`)
 ![Change session directory preview](docs/images/en/relocate.png)
 
+### Model Quota Overview (`u`)
+![Model quota overview preview](docs/images/en/usage.png)
+
 ## How It Works & Data Safety
 
 | Operation | Data Location | Effect on Native `agy` Data | Safety Mechanism |
 | :--- | :--- | :--- | :--- |
 | **Browse / Search / Sync / Tags / Sections / Notes / Map-only** | Reads `~/.gemini/antigravity-cli/`, writes `~/.config/agys/meta.db` | **Strictly read-only** (SQLite `mode=ro` + `_query_only=1`), zero writes | Isolated sidecar store; delete `~/.config/agys/` to uninstall cleanly |
+| **Model Quota (`u`)** | Calls official `agy usage --json`, caches in `meta.db` | **Read-only**; never touches credentials or private endpoints | Zero tokens consumed; falls back to official `agy -p /usage` on older CLIs |
 | **Compact / Delete (`x`)** | Delegates to official `agy` CLI | Runs `agy conversations compact / clean` | Uses official commands (double-confirm delete; `agy` manages compact backups) |
 | **Native Rename (`R` / `agys rename`)** | `annotations/*.pbtxt`, index DB & summary cache | Updates session title (or press `Tab` for `agys`-only alias, zero writes) | SQLite transaction + atomic temp-file replacement |
 | **Direct Directory Update (`d`)** | `IDLE` CLI session DBs & index DB only | Replaces old workspace URI only; never moves disk folders | Blocks `RUNNING` sessions + full pre-edit snapshot in `~/.config/agys/backups/` for `agys rollback` |

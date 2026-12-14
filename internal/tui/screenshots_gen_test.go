@@ -272,6 +272,50 @@ func generateLocaleScreenshots(t *testing.T, chromeBin, chromeHome, tmpDir, outD
 			filter:      model.FilterState{GroupByProject: true},
 			searchInput: ti,
 			allSessions: sessions,
+			usageSnap: &agy.UsageSnapshot{
+				FetchedAt: today1432,
+				Groups: []agy.UsageGroup{
+					{
+						Name:        "Gemini Models",
+						Description: "Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen",
+						Buckets: []agy.UsageBucket{
+							{
+								ID:                "gemini-5h",
+								Name:              "Five Hour Limit Remaining",
+								Window:            "5h",
+								RemainingFraction: 0.84,
+								ResetTime:         now.Add(2*time.Hour + 35*time.Minute).UTC().Format(time.RFC3339),
+							},
+							{
+								ID:                "gemini-weekly",
+								Name:              "Weekly Limit Remaining",
+								Window:            "weekly",
+								RemainingFraction: 0.42,
+								ResetTime:         now.Add(58 * time.Hour).UTC().Format(time.RFC3339),
+							},
+						},
+					},
+					{
+						Name:        "Claude and GPT models",
+						Description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+						Buckets: []agy.UsageBucket{
+							{
+								ID:                "3p-5h",
+								Name:              "Five Hour Limit Remaining",
+								Window:            "5h",
+								RemainingFraction: 1.0,
+							},
+							{
+								ID:                "3p-weekly",
+								Name:              "Weekly Limit Remaining",
+								Window:            "weekly",
+								RemainingFraction: 0.96,
+								ResetTime:         now.Add(102 * time.Hour).UTC().Format(time.RFC3339),
+							},
+						},
+					},
+				},
+			},
 		}
 		(&m).buildTabs()
 		m.counts = model.SectionCounts(m.allSessions, false, false)
@@ -373,6 +417,11 @@ func generateLocaleScreenshots(t *testing.T, chromeBin, chromeHome, tmpDir, outD
 	}
 	m3.dirModal.Cursor = 0
 	renderPNG("relocate", m3.View(), i18n.T("agys — Change Session Directory", "agys — 修改会话目录"))
+
+	// 4. Model Quota Overview modal
+	m4 := newDemoModel()
+	m4.activeModal = modalUsage
+	renderPNG("usage", m4.View(), i18n.T("agys — Model Quota Overview", "agys — 模型配额概览"))
 }
 
 func shotBoxDrawingSVG(r rune) string {

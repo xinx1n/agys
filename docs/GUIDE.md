@@ -92,7 +92,8 @@ When a project folder is renamed or moved on disk, `agys` flags it with `✗ Dir
   - `o`: open directory in Finder (or `open_command`).
 - **Pin, Rename & Notes**: `p` toggles pin, `R` opens Rename/Alias (prefilled with current title; updates native `agy` title by default, or press `Tab` to set an `agys`-only display alias), `n` / `N` edits session note.
 - **Sort Picker (`s` / `S`)**: Press `s` to open the Sort modal (`1`..`4` for Modified / User Input / Disk Size / Step Count, `←`/`→`/`Space` for Desc/Asc) or `S` to flip the current direction immediately. Both field and direction persist in `meta.db`.
-- **Auto-Sync & Refresh (`r`)**: Polls lightweight file fingerprints every 2 seconds to detect external renames/new sessions; press `r` to refresh immediately.
+- **Auto-Sync & Refresh (`r`)**: Polls lightweight file fingerprints every 2 seconds to detect external renames/new sessions; press `r` to refresh immediately (also triggers a throttled official `agy usage --json` quota refresh).
+- **Model Quota Overview (`u`)**: Shows a compact Gemini remaining-quota pill in the top-right (auto-shortening on narrow terminals). Press `u` or click the pill to view all model groups with progress bars and local reset times; press `r` inside the modal to force a refresh. Disable via `show_usage = false` in `config.toml`.
 - **Maintenance (`x`)**: Compact (`agy conversations compact -y <id>`) or permanently delete (`agy conversations clean -y <id>` with confirmation).
 
 ---
@@ -111,7 +112,7 @@ When a project folder is renamed or moved on disk, `agys` flags it with `✗ Dir
 | `Space` / `Enter` (on group) | Fold or unfold current project group |
 | `←`/`h` and `→`/`l` | Jump to parent group from session; fold/unfold on group |
 | `v` | Toggle right detail inspector pane |
-| `s` / `S` / `a` / `r` | Sort modal / flip asc-desc / toggle CLI+App scope / refresh |
+| `s` / `S` / `a` / `r` / `u` | Sort modal / flip asc-desc / toggle CLI+App scope / refresh / model quota overview |
 | `?` / `q` (`Ctrl+c`) | Open cheatsheet (supports full-width `？`) / quit |
 
 ### Search & Filter
@@ -221,6 +222,7 @@ default_source = "cli"
 cli_home = "~/.gemini/antigravity-cli"
 app_home = "~/.gemini/antigravity"
 open_command = ""
+show_usage = true
 
 [[sections]]
   id = "work"
