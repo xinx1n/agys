@@ -1118,7 +1118,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else if len(m.dirModal.Candidates) > 0 {
 			target = m.dirModal.Candidates[m.dirModal.Cursor].Path
 		}
-		m.dirModal.ChosenDir = filepath.Clean(target)
+		m.dirModal.ChosenDir = config.CanonicalCasePath(filepath.Clean(target))
 		m.dirModal.Mode = 1
 		return m, nil
 	}

@@ -40,6 +40,7 @@ func completeFilesystemDirs(rawInput string) ([]dirCandidate, string) {
 		prefix = filepath.Base(clean)
 	}
 
+	scanDir = config.CanonicalCasePath(scanDir)
 	entries, err := os.ReadDir(scanDir)
 	if err != nil {
 		return nil, ""

@@ -1,6 +1,8 @@
 package model
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -71,5 +73,40 @@ func TestBuildProjectGroups(t *testing.T) {
 	// Empty dir group comes last unless pinned
 	if groups[2].Key != "" || groups[2].Name != i18n.T("(No workspace)", "(无项目目录)") {
 		t.Fatalf("expected empty dir group last, got %+v", groups[2])
+	}
+}
+
+func TestBuildSessionsAndGroupsMergesCaseInsensitivePath(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "MixedCase", "ProjectA")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	lowerDir := filepath.Join(base, "mixedcase", "projecta")
+
+	infoReal, err1 := os.Lstat(realDir)
+	infoLower, err2 := os.Lstat(lowerDir)
+	if err1 != nil || err2 != nil || !os.SameFile(infoReal, infoLower) {
+		t.Skip("filesystem is case-sensitive")
+	}
+
+	now := time.Now()
+	cfg := config.DefaultConfig()
+	raw := []agy.RawSession{
+		{ID: "c1", Title: "Canonical", WorkspacePaths: []string{realDir}, LastModified: now, AppDataDir: "antigravity-cli"},
+		{ID: "c2", Title: "Lowercase", WorkspacePaths: []string{lowerDir}, LastModified: now.Add(-time.Minute), AppDataDir: "antigravity-cli"},
+	}
+
+	sessions := BuildSessions(raw, map[string]store.SessionMeta{}, cfg)
+	groups := BuildProjectGroups(sessions, SortModified)
+
+	if len(groups) != 1 {
+		t.Fatalf("expected 1 merged group, got %d (%+v)", len(groups), groups)
+	}
+	if groups[0].Dir != realDir || len(groups[0].Sessions) != 2 {
+		t.Fatalf("expected merged group dir %q with 2 sessions, got %+v", realDir, groups[0])
+	}
+	if sessions[1].OriginalDir != lowerDir {
+		t.Fatalf("expected OriginalDir preserved verbatim as %q, got %q", lowerDir, sessions[1].OriginalDir)
 	}
 }

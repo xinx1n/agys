@@ -37,6 +37,18 @@ type Session struct {
 // BuildSessions merges raw agy sessions, sidecar metadata, and section matching rules.
 func BuildSessions(raw []agy.RawSession, metaMap map[string]store.SessionMeta, cfg *config.Config) []Session {
 	out := make([]Session, 0, len(raw))
+	canonCache := make(map[string]string)
+	canonDir := func(p string) string {
+		if p == "" {
+			return ""
+		}
+		if cached, ok := canonCache[p]; ok {
+			return cached
+		}
+		c := config.CanonicalCasePath(p)
+		canonCache[p] = c
+		return c
+	}
 	for _, r := range raw {
 		m := metaMap[r.ID]
 		s := Session{
@@ -68,9 +80,9 @@ func BuildSessions(raw []agy.RawSession, metaMap map[string]store.SessionMeta, c
 			s.OriginalDir = r.WorkspacePaths[0]
 		}
 		if m.OverrideDir != "" {
-			s.EffectiveDir = config.ExpandHome(m.OverrideDir)
+			s.EffectiveDir = canonDir(config.ExpandHome(m.OverrideDir))
 		} else {
-			s.EffectiveDir = s.OriginalDir
+			s.EffectiveDir = canonDir(s.OriginalDir)
 		}
 
 		if s.EffectiveDir != "" {

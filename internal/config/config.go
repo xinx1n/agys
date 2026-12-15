@@ -192,6 +192,63 @@ func ExpandHome(p string) string {
 	return p
 }
 
+// CanonicalCasePath normalizes each existing path segment to its real on-disk casing
+// without dereferencing symlinks. Case folding only happens when os.SameFile confirms
+// two differently cased names refer to the exact same directory entry, keeping Linux
+// and case-sensitive APFS volumes strictly case-sensitive.
+func CanonicalCasePath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	clean := filepath.Clean(p)
+	if !filepath.IsAbs(clean) || clean == string(filepath.Separator) {
+		return clean
+	}
+
+	parts := strings.Split(strings.TrimPrefix(clean, string(filepath.Separator)), string(filepath.Separator))
+	cur := string(filepath.Separator)
+	for i, seg := range parts {
+		if seg == "" {
+			continue
+		}
+		candidate := filepath.Join(cur, seg)
+		targetInfo, err := os.Lstat(candidate)
+		if err != nil {
+			for _, rest := range parts[i:] {
+				if rest != "" {
+					cur = filepath.Join(cur, rest)
+				}
+			}
+			break
+		}
+
+		matched := seg
+		if entries, err := os.ReadDir(cur); err == nil {
+			exact := false
+			for _, e := range entries {
+				if e.Name() == seg {
+					exact = true
+					break
+				}
+			}
+			if !exact {
+				for _, e := range entries {
+					if !strings.EqualFold(e.Name(), seg) {
+						continue
+					}
+					if eInfo, err := os.Lstat(filepath.Join(cur, e.Name())); err == nil && os.SameFile(targetInfo, eInfo) {
+						matched = e.Name()
+						break
+					}
+				}
+			}
+		}
+		cur = filepath.Join(cur, matched)
+	}
+	return cur
+}
+
 // ContractHome replaces the user's home directory prefix with "~" for compact display.
 func ContractHome(p string) string {
 	if p == "" {

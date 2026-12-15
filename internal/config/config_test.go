@@ -70,3 +70,38 @@ func TestLoadOrCreateAndMatchSection(t *testing.T) {
 		t.Fatalf("expected section %q to be deleted", created.ID)
 	}
 }
+
+func TestCanonicalCasePath(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "MixedCase", "SubDir")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	if got := CanonicalCasePath(realDir); got != realDir {
+		t.Fatalf("exact path changed: got %q want %q", got, realDir)
+	}
+
+	lowerDir := filepath.Join(base, "mixedcase", "subdir")
+	infoReal, err1 := os.Lstat(realDir)
+	infoLower, err2 := os.Lstat(lowerDir)
+	if err1 == nil && err2 == nil && os.SameFile(infoReal, infoLower) {
+		// Case-insensitive filesystem (e.g. macOS APFS default).
+		if got := CanonicalCasePath(lowerDir); got != realDir {
+			t.Fatalf("CanonicalCasePath(%q) = %q, want %q", lowerDir, got, realDir)
+		}
+		missingLeaf := filepath.Join(lowerDir, "Missing_Leaf")
+		wantMissing := filepath.Join(realDir, "Missing_Leaf")
+		if got := CanonicalCasePath(missingLeaf); got != wantMissing {
+			t.Fatalf("CanonicalCasePath missing leaf = %q, want %q", got, wantMissing)
+		}
+	}
+
+	// Symlinks must NOT be dereferenced.
+	linkPath := filepath.Join(base, "LinkAlias")
+	if err := os.Symlink(realDir, linkPath); err == nil {
+		if got := CanonicalCasePath(linkPath); got != linkPath {
+			t.Fatalf("expected symlink preserved as %q, got %q", linkPath, got)
+		}
+	}
+}

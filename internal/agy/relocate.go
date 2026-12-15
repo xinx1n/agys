@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xinx1n/agys/internal/config"
 	"github.com/xinx1n/agys/internal/i18n"
 	_ "modernc.org/sqlite"
 )
@@ -76,6 +77,7 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 	if err != nil || !info.IsDir() {
 		return nil, fmt.Errorf(i18n.T("target directory does not exist or is not a folder: %s", "目标目录不存在或不是文件夹: %s"), newDir)
 	}
+	newDir = config.CanonicalCasePath(newDir)
 	oldDir := ""
 	if strings.TrimSpace(req.OldDir) != "" {
 		oldDir = filepath.Clean(strings.TrimSpace(req.OldDir))
