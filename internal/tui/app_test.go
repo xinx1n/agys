@@ -1388,7 +1388,44 @@ func TestI18nEnglishRendering(t *testing.T) {
 }
 
 func TestUsageTopBarPillCachingModalAndCooldown(t *testing.T) {
+	cliDir := t.TempDir()
 	cfgDir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(cliDir, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	_, err = db.Exec(`
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);
+	INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, last_user_input_time, app_data_dir)
+	VALUES ('11111111-1111-1111-1111-111111111111', 'Demo', 5, '2026-12-09 10:00:00+00:00', '["file:///Users/demo/work/proj"]', '2026-12-09 10:00:00+00:00', 'antigravity-cli');
+	`)
+	db.Close()
+	if err != nil {
+		t.Fatalf("init test db: %v", err)
+	}
+
 	st, err := store.Open(cfgDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -1396,6 +1433,8 @@ func TestUsageTopBarPillCachingModalAndCooldown(t *testing.T) {
 	defer st.Close()
 
 	cfg := config.DefaultConfig()
+	cfg.CLIHome = cliDir
+	cfg.AppHome = ""
 	m, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
 	if err != nil {
 		t.Fatalf("NewModel: %v", err)
@@ -1526,6 +1565,8 @@ func TestUsageTopBarPillCachingModalAndCooldown(t *testing.T) {
 	// 6. show_usage = false hides TopBar pill and skips startup fetch.
 	disabled := false
 	cfgDisabled := config.DefaultConfig()
+	cfgDisabled.CLIHome = cliDir
+	cfgDisabled.AppHome = ""
 	cfgDisabled.ShowUsage = &disabled
 	m3, err := NewModel(cfgDisabled, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
 	if err != nil {
