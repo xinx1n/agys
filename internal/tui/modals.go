@@ -1221,11 +1221,11 @@ type inputModalState struct {
 	Input        textinput.Model
 }
 
-func (m *Model) openInputModal(purpose inputPurpose) {
+func (m *Model) openInputModal(purpose inputPurpose) tea.Cmd {
 	s, ok := m.selectedSession()
 	if !ok {
 		m.setToastImmediate(i18n.T("Select a session first", "请先选中一条具体会话"), true)
-		return
+		return nil
 	}
 	ti := textinput.New()
 	ti.CharLimit = 200
@@ -1254,13 +1254,14 @@ func (m *Model) openInputModal(purpose inputPurpose) {
 		SyncNative:   purpose == inputAlias && s.IsCLI,
 		Input:        ti,
 	}
+	return tea.DisableMouse
 }
 
 func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.activeModal = modalNone
-		return m, nil
+		return m, tea.EnableMouseCellMotion
 	case "tab":
 		if m.inputModal.Purpose == inputAlias && m.inputModal.IsCLI {
 			m.inputModal.SyncNative = !m.inputModal.SyncNative
@@ -1282,28 +1283,29 @@ func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				_ = m.reloadAllSessions()
 				m.lastDataFP = agy.DataFingerprint(cliHome, config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
 				m.activeModal = modalNone
-				return m, m.showToast(i18n.T("✓ Renamed conversation: ", "✓ 已重命名对话: ")+val, false)
+				return m, tea.Batch(tea.EnableMouseCellMotion, m.showToast(i18n.T("✓ Renamed conversation: ", "✓ 已重命名对话: ")+val, false))
 			}
 			err := m.metaStore.SetAlias(m.inputModal.SessionID, val)
 			m.activeModal = modalNone
 			if err != nil {
-				return m, m.showToast(i18n.T("Failed to save alias: ", "保存别名失败: ")+err.Error(), true)
+				return m, tea.Batch(tea.EnableMouseCellMotion, m.showToast(i18n.T("Failed to save alias: ", "保存别名失败: ")+err.Error(), true))
 			}
 			m.reloadMetaAndApply()
 			if val == "" {
-				return m, m.showToast(i18n.T("✓ Cleared display alias", "✓ 已清除显示别名"), false)
+				return m, tea.Batch(tea.EnableMouseCellMotion, m.showToast(i18n.T("✓ Cleared display alias", "✓ 已清除显示别名"), false))
 			}
-			return m, m.showToast(i18n.T("✓ Saved display alias", "✓ 已设置显示别名"), false)
+			return m, tea.Batch(tea.EnableMouseCellMotion, m.showToast(i18n.T("✓ Saved display alias", "✓ 已设置显示别名"), false))
 		}
 
 		err := m.metaStore.SetNote(m.inputModal.SessionID, val)
 		m.activeModal = modalNone
 		if err != nil {
-			return m, m.showToast(i18n.T("Save failed: ", "保存失败: ")+err.Error(), true)
+			return m, tea.Batch(tea.EnableMouseCellMotion, m.showToast(i18n.T("Save failed: ", "保存失败: ")+err.Error(), true))
 		}
 		m.reloadMetaAndApply()
-		return m, m.showToast(i18n.T("✓ Saved note", "✓ 已保存备注"), false)
+		return m, tea.Batch(tea.EnableMouseCellMotion, m.showToast(i18n.T("✓ Saved note", "✓ 已保存备注"), false))
 	}
+
 	var cmd tea.Cmd
 	m.inputModal.Input, cmd = m.inputModal.Input.Update(msg)
 	return m, cmd

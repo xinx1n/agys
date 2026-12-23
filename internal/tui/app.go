@@ -160,6 +160,7 @@ type Model struct {
 	usageRegion  usageRegion
 	usageFetcher func(context.Context) (*agy.UsageSnapshot, error)
 
+	launchDir     string
 	pendingLaunch *LaunchAction
 }
 
@@ -191,6 +192,11 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 		initialFilter.SortAsc = (val == "true")
 	}
 
+	launchDir := ""
+	if cwd, err := os.Getwd(); err == nil && cwd != "" {
+		launchDir = config.CanonicalCasePath(cwd)
+	}
+
 	m := Model{
 		cfg:          cfg,
 		cfgPath:      cfgPath,
@@ -202,6 +208,7 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 		collapsed:    collapsed,
 		excerpts:     make(map[string]string),
 		usageFetcher: agy.FetchUsage,
+		launchDir:    launchDir,
 	}
 	if metaStore != nil && cfg.UsageEnabled() {
 		if raw, ok, err := metaStore.GetUIState("usage_cache"); err == nil && ok && raw != "" {
@@ -306,7 +313,7 @@ func (m *Model) rebuildEntries() {
 
 	m.entries = m.entries[:0]
 	if m.filter.GroupByProject {
-		m.groups = model.BuildProjectGroups(m.filtered, m.filter.Sort, m.filter.SortAsc)
+		m.groups = model.PrioritizeCurrentDirGroup(model.BuildProjectGroups(m.filtered, m.filter.Sort, m.filter.SortAsc), m.launchDir)
 		for gi := range m.groups {
 			h := 1
 			if gi > 0 {
@@ -364,10 +371,14 @@ func (m *Model) rebuildEntries() {
 	}
 	if !restored {
 		m.cursor = 0
-		for idx, e := range m.entries {
-			if e.Kind == entrySession {
-				m.cursor = idx
-				break
+		if m.filter.GroupByProject && len(m.groups) > 0 && m.groups[0].IsCurrentDir && m.collapsed[m.groups[0].Key] {
+			// Keep cursor on the collapsed current-directory group header.
+		} else {
+			for idx, e := range m.entries {
+				if e.Kind == entrySession {
+					m.cursor = idx
+					break
+				}
 			}
 		}
 	}
@@ -931,11 +942,9 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.openDirModal()
 		return m, nil
 	case "R":
-		m.openInputModal(inputAlias)
-		return m, nil
+		return m, m.openInputModal(inputAlias)
 	case "n", "N":
-		m.openInputModal(inputNote)
-		return m, nil
+		return m, m.openInputModal(inputNote)
 	case "x":
 		m.openMaintModal()
 		return m, nil
@@ -1617,6 +1626,10 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 	}
 
 	countPart := bgStr(" ", bg, selected) + withBg(m.theme.MutedText, bg, selected).Render(fmt.Sprintf("(%d)", len(g.Sessions)))
+	curPart := ""
+	if g.IsCurrentDir {
+		curPart = bgStr(" ", bg, selected) + withBg(lipgloss.NewStyle().Foreground(m.theme.Accent), bg, selected).Render(i18n.T("current", "当前"))
+	}
 
 	rightPart := ""
 	rightW := 0
@@ -1628,7 +1641,7 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 		rightReserve = rightW + 2
 	}
 
-	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + lipgloss.Width(countPart) + 2 + lipgloss.Width(secDot)
+	fixedLeft := lipgloss.Width(prefix) + lipgloss.Width(chevron) + 1 + lipgloss.Width(pinIcon) + lipgloss.Width(countPart) + lipgloss.Width(curPart) + 2 + lipgloss.Width(secDot)
 	availLeft := max(10, contentW-fixedLeft-rightReserve)
 
 	parentPart := ""
@@ -1646,7 +1659,7 @@ func (m Model) renderGroupHeaderLine(g model.ProjectGroup, selected bool, conten
 	}
 	nameStr := nameStyle.Render(truncateWidth(g.Name, nameMaxW))
 
-	left := prefix + withBg(m.theme.MutedText, bg, selected).Render(chevron) + bgStr(" ", bg, selected) + pinIcon + nameStr + countPart + bgStr("  ", bg, selected) + secDot + parentPart
+	left := prefix + withBg(m.theme.MutedText, bg, selected).Render(chevron) + bgStr(" ", bg, selected) + pinIcon + nameStr + countPart + curPart + bgStr("  ", bg, selected) + secDot + parentPart
 	if rightPart != "" {
 		gap := max(1, contentW-lipgloss.Width(left)-rightW)
 		line := left + bgStr(strings.Repeat(" ", gap), bg, selected) + rightPart

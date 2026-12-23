@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/xinx1n/agys/internal/config"
@@ -20,6 +21,7 @@ type ProjectGroup struct {
 	SectionName     string
 	SectionColor    string
 	DirExists       bool
+	IsCurrentDir    bool
 	Sessions        []Session
 	TotalSizeBytes  int64
 	HasPinned       bool
@@ -143,5 +145,50 @@ func BuildProjectGroups(sessions []Session, sortField SortField, sortAsc ...bool
 		}
 	})
 
+	return out
+}
+
+// PrioritizeCurrentDirGroup moves the project group matching currentDir (exact match first,
+// otherwise the deepest ancestor group) to index 0 and marks it with IsCurrentDir = true.
+func PrioritizeCurrentDirGroup(groups []ProjectGroup, currentDir string) []ProjectGroup {
+	cleanCur := filepath.Clean(strings.TrimSpace(currentDir))
+	if cleanCur == "" || cleanCur == "." || len(groups) == 0 {
+		return groups
+	}
+
+	best := -1
+	bestLen := -1
+	sep := string(filepath.Separator)
+
+	for i, g := range groups {
+		if g.Key == "" {
+			continue
+		}
+		if g.Key == cleanCur {
+			best = i
+			break
+		}
+		prefix := g.Key
+		if !strings.HasSuffix(prefix, sep) {
+			prefix += sep
+		}
+		if strings.HasPrefix(cleanCur, prefix) && len(g.Key) > bestLen {
+			best = i
+			bestLen = len(g.Key)
+		}
+	}
+
+	if best < 0 {
+		return groups
+	}
+	groups[best].IsCurrentDir = true
+	if best == 0 {
+		return groups
+	}
+
+	out := make([]ProjectGroup, 0, len(groups))
+	out = append(out, groups[best])
+	out = append(out, groups[:best]...)
+	out = append(out, groups[best+1:]...)
 	return out
 }

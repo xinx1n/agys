@@ -529,6 +529,11 @@ func TestSelectedRowHighlightNoPatchyBg(t *testing.T) {
 	if lipgloss.Width(colHeader) != contentW {
 		t.Fatalf("expected collapsed header width %d, got %d", contentW, lipgloss.Width(colHeader))
 	}
+	g.IsCurrentDir = true
+	curHeader := m.renderGroupHeaderLine(g, true, contentW, now)
+	if lipgloss.Width(curHeader) != contentW {
+		t.Fatalf("expected current-dir header width %d, got %d", contentW, lipgloss.Width(curHeader))
+	}
 	selSess := m.renderGroupedSessionLine(g.Sessions[0], true, contentW, now)
 	if lipgloss.Width(selSess) != contentW {
 		t.Fatalf("expected selected session width %d, got %d", contentW, lipgloss.Width(selSess))
@@ -1584,5 +1589,50 @@ func TestUsageTopBarPillCachingModalAndCooldown(t *testing.T) {
 	}
 	if bar := ansi.Strip((&m3).renderTopBar()); strings.Contains(bar, "Gemini") || strings.Contains(bar, "G 81%") || strings.Contains(bar, "G 19%") {
 		t.Fatalf("expected no usage pill when show_usage=false, got %q", bar)
+	}
+}
+
+func TestInputModalMouseToggle(t *testing.T) {
+	m := Model{
+		theme:  DefaultTheme(),
+		width:  100,
+		height: 30,
+		filter: model.FilterState{GroupByProject: true},
+		entries: []listEntry{
+			{Kind: entrySession, GroupIdx: 0, SessionIdx: 0, Height: 1},
+		},
+		groups: []model.ProjectGroup{
+			{
+				Key: "/Users/demo/work/proj",
+				Sessions: []model.Session{
+					{
+						DisplayTitle: "重构订单支付回调",
+						IsCLI:        true,
+						Raw:          agy.RawSession{ID: "sess-1"},
+					},
+				},
+			},
+		},
+		cursor: 0,
+	}
+
+	// Pressing 'R' opens input modal and returns tea.DisableMouse.
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'R'}})
+	m = updated.(Model)
+	if m.activeModal != modalInput {
+		t.Fatalf("expected modalInput, got %v", m.activeModal)
+	}
+	if cmd == nil || cmd() != tea.DisableMouse() {
+		t.Fatalf("expected tea.DisableMouse on opening input modal")
+	}
+
+	// Esc closes modal and restores mouse capture via tea.EnableMouseCellMotion.
+	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected modalNone on Esc, got %v", m.activeModal)
+	}
+	if cmd == nil || cmd() != tea.EnableMouseCellMotion() {
+		t.Fatalf("expected tea.EnableMouseCellMotion on closing input modal")
 	}
 }

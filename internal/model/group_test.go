@@ -110,3 +110,37 @@ func TestBuildSessionsAndGroupsMergesCaseInsensitivePath(t *testing.T) {
 		t.Fatalf("expected OriginalDir preserved verbatim as %q, got %q", lowerDir, sessions[1].OriginalDir)
 	}
 }
+
+func TestPrioritizeCurrentDirGroup(t *testing.T) {
+	groups := []ProjectGroup{
+		{Key: "/Users/demo/work/pinned-proj", Name: "pinned-proj", HasPinned: true},
+		{Key: "/Users/demo/work", Name: "work"},
+		{Key: "/Users/demo/work/agys", Name: "agys"},
+		{Key: "", Name: "No workspace"},
+	}
+
+	// Exact match beats pinned group and moves to index 0.
+	got := PrioritizeCurrentDirGroup(append([]ProjectGroup(nil), groups...), "/Users/demo/work/agys")
+	if got[0].Key != "/Users/demo/work/agys" || !got[0].IsCurrentDir {
+		t.Fatalf("expected exact current dir first with IsCurrentDir=true, got %+v", got[0])
+	}
+	if got[1].Key != "/Users/demo/work/pinned-proj" || got[1].IsCurrentDir {
+		t.Fatalf("expected relative order preserved, got %+v", got[1])
+	}
+
+	// Subdirectory matches deepest ancestor (/Users/demo/work/agys, not /Users/demo/work).
+	sub := PrioritizeCurrentDirGroup(append([]ProjectGroup(nil), groups...), "/Users/demo/work/agys/internal/tui")
+	if sub[0].Key != "/Users/demo/work/agys" || !sub[0].IsCurrentDir {
+		t.Fatalf("expected deepest ancestor match first, got %+v", sub[0])
+	}
+
+	// Unmatched or empty currentDir leaves order unchanged.
+	unchanged := PrioritizeCurrentDirGroup(append([]ProjectGroup(nil), groups...), "/Users/demo/other")
+	if unchanged[0].Key != "/Users/demo/work/pinned-proj" || unchanged[0].IsCurrentDir {
+		t.Fatalf("expected unchanged order on miss, got %+v", unchanged)
+	}
+	empty := PrioritizeCurrentDirGroup(append([]ProjectGroup(nil), groups...), "")
+	if empty[0].Key != "/Users/demo/work/pinned-proj" || empty[0].IsCurrentDir {
+		t.Fatalf("expected unchanged order on empty dir, got %+v", empty)
+	}
+}
