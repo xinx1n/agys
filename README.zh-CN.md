@@ -22,10 +22,11 @@
 
 ## 核心特性
 
-- **项目目录汇集 & 时间线双视图**：默认按项目目录自动聚合并支持折叠状态持久化，按 `m` 一键切换时间线平铺。
+- **项目目录汇集 & 时间线双视图**：默认按项目目录自动聚合并支持折叠状态持久化（启动时自动把当前终端目录所属项目置顶并标注 `当前`），按 `m` 一键切换时间线平铺。
+- **CLI ↔ Desktop 切换（`a`）& Subagent 过滤**：按 `a`（或启动加 `--desktop`）在 Antigravity CLI 与 Desktop 会话之间严格切换，自动过滤内部 subagent；Desktop 模式同样支持 FTS5 正文检索、标签/分区/备注、原生重命名（`R`）与直接改目录（`d`）。
 - **分区（Section）+ 标签（Tag）混合整理**：在 `~/.config/agys/config.toml` 用路径 Glob 规则自动归类「工作 / 个人 / 临时」，支持 TUI 内新建/删除分区（`g`）与自由标签（`t`）。
 - **智能搜索与 FTS5 全文检索**：支持模糊搜索、行内语法（`#标签`、`@路径`、`sec:分区`、`ft:正文`）及 `Tab` 自动补全，支持 `Ctrl+F` 检索对话正文。
-- **安全修改会话目录 & 备份回滚**：项目文件夹改名或移动后，按 `d` 可自动探测附近候选目录并 `Tab` 补全磁盘路径；支持直接更新 `IDLE` 状态 CLI 会话的 `agy` 关联目录（不移动磁盘文件夹，写入前自动备份至 `~/.config/agys/backups/`，异常可用 `agys rollback` 还原），也支持零侵入地仅在 `agys` 内做逻辑映射。
+- **安全修改会话目录 & 备份回滚**：项目文件夹改名或移动后，按 `d` 可自动探测附近候选目录并 `Tab` 补全磁盘路径（自动过滤已不存在的「已有项目」目录）；支持直接更新 `IDLE` 状态 CLI 或 Desktop 会话的关联目录（不移动磁盘文件夹，Desktop 同步更新 `~/.gemini/config/projects/` 项目配置，并联动迁移子会话与侧边追问；写入前自动备份至 `~/.config/agys/backups/`，随时可用 `agys rollback` 还原），也支持零侵入地仅在 `agys` 内做逻辑映射。
 - **官方模型配额概览（`u`）**：右上角常驻紧凑 Gemini 剩余额度胶囊（`u Gemini 84%/42%`，窄屏自动缩写），按 `u` 或点击胶囊展开全部模型组的进度条与本地重置倒计时；严格调用官方 `agy usage --json` 并缓存于 `meta.db`（可设 `show_usage = false` 关闭）。
 - **多语言自动识别**：内置英文 / 简体中文双语界面，自动识别终端与 macOS 系统语言，并支持 `--lang en|zh`、`AGYS_LANG` 或 `config.toml` 的 `language` 字段手动锁定。
 
@@ -74,10 +75,10 @@ eval "$(agys config shell-init)"
 
 | 按键 | 功能 |
 | :--- | :--- |
-| `Enter` | 进入项目目录并恢复 `agy --resume`（在项目标题行按 `Enter` / `Space` 折叠或展开） |
-| `m` / `z` | 切换「项目分组 ↔ 时间线」视图 / 全部折叠或展开项目组 |
+| `Enter` | CLI：进入目录并恢复 `agy --resume` · Desktop：复制标题并唤起 Antigravity App（标题行按 `Enter`/`Space` 折叠） |
+| `m` / `z` / `a` | 切换「项目分组 ↔ 时间线」/ 全部折叠或展开 / 切换 `CLI` ↔ `Desktop` 会话 |
 | `/` / `Ctrl+F` | 实时模糊搜索（`#`/`@`/`sec:` 支持 `Tab` 补全）/ 切换 FTS5 对话正文检索 |
-| `f` / `s` / `S` / `v` | 高级筛选抽屉 / 选择排序字段与升降序 / 翻转升降序 / 显隐右侧详情面板 |
+| `f` / `s` / `S` / `v` | 高级筛选抽屉（`Space` 勾选、`Enter` 生效、`Esc` 取消）/ 选择排序 / 翻转升降序 / 显隐右侧详情面板 |
 | `y` / `c` / `o` | 复制项目路径 / 复制 `cd '<path>'` / 在 Finder 中打开目录 |
 | `t` / `g` / `d` | 管理标签 / 调整、新建或删除分区 / 修改会话目录或仅在 `agys` 内映射 |
 | `p` / `R` / `n` / `x` | 置顶 / 重命名对话（同步 `agy` 原生标题或仅别名）/ 编辑备注 / 维护（压缩或删除） |
@@ -100,11 +101,11 @@ eval "$(agys config shell-init)"
 
 | 操作类型 | 数据位置 | 对 `agy` 原生数据的影响 | 安全机制 |
 | :--- | :--- | :--- | :--- |
-| **浏览 / 搜索 / 同步 / 标签 / 分区 / 备注 / 仅映射** | 读 `~/.gemini/antigravity-cli/`，写 `~/.config/agys/meta.db` | **严格只读**（SQLite `mode=ro` + `_query_only=1`），零写入 | Sidecar 完全隔离，删除 `~/.config/agys/` 即无残留卸载 |
+| **浏览 / 搜索 / 同步 / 标签 / 分区 / 备注 / 仅映射** | 读 `~/.gemini/antigravity-cli/` 与 `~/.gemini/antigravity/`，写 `~/.config/agys/meta.db` | **严格只读**（SQLite `mode=ro` + `_query_only=1`），零写入 | Sidecar 完全隔离，删除 `~/.config/agys/` 即无残留卸载 |
 | **模型配额概览（`u`）** | 调用官方 `agy usage --json`，缓存于 `meta.db` | **只读**；不读取任何凭证或私有接口 | 零 token 消耗；旧版 CLI 自动回退官方 `agy -p /usage` |
-| **压缩 / 删除（`x`）** | 透传 `agy` 官方 CLI | 调用 `agy conversations compact / clean` | 复用官方命令逻辑（删除需二次确认，压缩由 `agy` 自行备份） |
-| **原生重命名（`R` / `agys rename`）** | `annotations/*.pbtxt`、索引库与摘要缓存 | 更新会话标题（也可按 `Tab` 切为仅 `agys` 别名，零写入） | SQLite 事务 + 临时文件原子替换 |
-| **直接修改目录（`d`）** | 仅限 `IDLE` 状态的 CLI 会话库与索引库 | 仅替换旧目录 URI，不移动磁盘项目文件 | 拦截 `RUNNING` 会话 + 写入前整文件快照至 `~/.config/agys/backups/`，支持 `agys rollback` 还原 |
+| **压缩 / 删除（`x`）** | 透传 `agy` 官方 CLI（Desktop 模式禁用） | 调用 `agy conversations compact / clean` | 复用官方命令逻辑（删除需二次确认，压缩由 `agy` 自行备份） |
+| **原生重命名（`R` / `agys rename`）** | `annotations/*.pbtxt`、索引库与摘要缓存（`jetbox_summaries_proto.pb` / `agyhub_summaries_proto.pb`） | 更新会话标题（也可按 `Tab` 切为仅 `agys` 别名，零写入） | SQLite 事务 + 临时文件原子替换 |
+| **直接修改目录（`d`）** | 仅限 `IDLE` 状态的 CLI / Desktop 会话库、索引库与 Desktop 项目配置 | 仅替换旧目录 URI / 项目 ID 并联动子会话，不移动磁盘项目文件 | 拦截 `RUNNING` 会话 + 写入前整文件快照至 `~/.config/agys/backups/`，支持 `agys rollback` 还原 |
 
 > **提示**：`d` 直接修改目录生成的快照包含 `agy` 全局索引库，如发现异常请尽快执行 `agys rollback` 还原（避免覆盖之后新产生的会话索引）；如果希望始终 **100% 零改动 `agy` 原生文件**，在 `d` / `R` 时选择「仅在 `agys` 内映射」与「仅设置别名」即可。
 
