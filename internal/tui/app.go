@@ -229,6 +229,9 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 }
 
 func (m Model) activeHome() string {
+	if m.cfg == nil {
+		return ""
+	}
 	if m.filter.DesktopMode {
 		return config.ExpandHome(m.cfg.AppHome)
 	}

@@ -711,14 +711,18 @@ func (m Model) renderSectionModal() (string, int, int) {
 type filterModalState struct {
 	Cursor  int
 	AllTags []store.TagCount
+	Draft   model.FilterState
 }
 
 func (m *Model) openFilterModal() {
 	tags := m.activeTagCounts()
+	draft := m.filter
+	draft.SelectedTags = append([]string(nil), m.filter.SelectedTags...)
 	m.activeModal = modalFilter
 	m.filterModal = filterModalState{
 		Cursor:  0,
 		AllTags: tags,
+		Draft:   draft,
 	}
 }
 
@@ -732,6 +736,40 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc", "q", "f":
 		m.activeModal = modalNone
 		return m, nil
+	case "enter":
+		prevDesktop := m.filter.DesktopMode
+		prevShowEmpty := m.filter.ShowEmpty
+		d := m.filterModal.Draft
+		m.filter.PinnedOnly = d.PinnedOnly
+		m.filter.RunningOnly = d.RunningOnly
+		m.filter.MissingDirOnly = d.MissingDirOnly
+		m.filter.DesktopMode = d.DesktopMode
+		m.filter.ShowEmpty = d.ShowEmpty
+		m.filter.TimeWindow = d.TimeWindow
+		m.filter.SelectedTags = append([]string(nil), d.SelectedTags...)
+		m.activeModal = modalNone
+
+		if m.filter.DesktopMode != prevDesktop {
+			m.excerpts = make(map[string]string)
+			if m.cfg != nil && m.metaStore != nil {
+				_ = m.reloadAllSessions()
+				m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
+			} else {
+				m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
+				m.applyFilter()
+			}
+		} else if m.filter.ShowEmpty != prevShowEmpty {
+			if m.cfg != nil && m.metaStore != nil {
+				_ = m.reloadAllSessions()
+			} else {
+				m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
+				m.applyFilter()
+			}
+		} else {
+			m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
+			m.applyFilter()
+		}
+		return m, nil
 	case "up", "k":
 		if m.filterModal.Cursor > 0 {
 			m.filterModal.Cursor--
@@ -744,96 +782,85 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "left", "h":
 		if m.filterModal.Cursor == 5 {
-			switch m.filter.TimeWindow {
+			switch m.filterModal.Draft.TimeWindow {
 			case "":
-				m.filter.TimeWindow = "30d"
+				m.filterModal.Draft.TimeWindow = "30d"
 			case "24h":
-				m.filter.TimeWindow = ""
+				m.filterModal.Draft.TimeWindow = ""
 			case "7d":
-				m.filter.TimeWindow = "24h"
+				m.filterModal.Draft.TimeWindow = "24h"
 			case "30d":
-				m.filter.TimeWindow = "7d"
+				m.filterModal.Draft.TimeWindow = "7d"
 			}
-			m.applyFilter()
 		}
 		return m, nil
 	case "right", "l":
 		if m.filterModal.Cursor == 5 {
-			m.cycleTimeWindow()
-			m.applyFilter()
+			m.filterModal.Draft.TimeWindow = nextTimeWindow(m.filterModal.Draft.TimeWindow)
 		}
 		return m, nil
 	case "r":
-		m.resetFilters()
-		m.applyFilter()
+		resetDraftFilters(&m.filterModal.Draft)
 		return m, nil
-	case " ", "enter":
+	case " ":
 		idx := m.filterModal.Cursor
 		switch idx {
 		case 0:
-			m.filter.PinnedOnly = !m.filter.PinnedOnly
+			m.filterModal.Draft.PinnedOnly = !m.filterModal.Draft.PinnedOnly
 		case 1:
-			m.filter.RunningOnly = !m.filter.RunningOnly
+			m.filterModal.Draft.RunningOnly = !m.filterModal.Draft.RunningOnly
 		case 2:
-			m.filter.MissingDirOnly = !m.filter.MissingDirOnly
+			m.filterModal.Draft.MissingDirOnly = !m.filterModal.Draft.MissingDirOnly
 		case 3:
-			m.filter.DesktopMode = !m.filter.DesktopMode
-			m.excerpts = make(map[string]string)
-			_ = m.reloadAllSessions()
-			if m.cfg != nil {
-				m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
-			}
+			m.filterModal.Draft.DesktopMode = !m.filterModal.Draft.DesktopMode
 		case 4:
-			m.filter.ShowEmpty = !m.filter.ShowEmpty
-			_ = m.reloadAllSessions()
+			m.filterModal.Draft.ShowEmpty = !m.filterModal.Draft.ShowEmpty
 		case 5:
-			m.cycleTimeWindow()
+			m.filterModal.Draft.TimeWindow = nextTimeWindow(m.filterModal.Draft.TimeWindow)
 		default:
 			tagIdx := idx - 6
 			if tagIdx >= 0 && tagIdx < len(m.filterModal.AllTags) {
 				tag := m.filterModal.AllTags[tagIdx].Tag
-				m.toggleSelectedTag(tag)
+				toggleDraftTag(&m.filterModal.Draft, tag)
 			} else {
-				m.resetFilters()
+				resetDraftFilters(&m.filterModal.Draft)
 			}
 		}
-		m.applyFilter()
 		return m, nil
 	}
 	return m, nil
 }
 
-func (m *Model) cycleTimeWindow() {
-	switch m.filter.TimeWindow {
+func nextTimeWindow(cur string) string {
+	switch cur {
 	case "":
-		m.filter.TimeWindow = "24h"
+		return "24h"
 	case "24h":
-		m.filter.TimeWindow = "7d"
+		return "7d"
 	case "7d":
-		m.filter.TimeWindow = "30d"
+		return "30d"
 	default:
-		m.filter.TimeWindow = ""
+		return ""
 	}
 }
 
-func (m *Model) resetFilters() {
-	m.filter.PinnedOnly = false
-	m.filter.RunningOnly = false
-	m.filter.MissingDirOnly = false
-	m.filter.ShowEmpty = false
-	m.filter.TimeWindow = ""
-	m.filter.SelectedTags = nil
-	m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
+func resetDraftFilters(d *model.FilterState) {
+	d.PinnedOnly = false
+	d.RunningOnly = false
+	d.MissingDirOnly = false
+	d.ShowEmpty = false
+	d.TimeWindow = ""
+	d.SelectedTags = nil
 }
 
-func (m *Model) toggleSelectedTag(tag string) {
-	for i, t := range m.filter.SelectedTags {
+func toggleDraftTag(d *model.FilterState, tag string) {
+	for i, t := range d.SelectedTags {
 		if t == tag {
-			m.filter.SelectedTags = append(m.filter.SelectedTags[:i], m.filter.SelectedTags[i+1:]...)
+			d.SelectedTags = append(d.SelectedTags[:i], d.SelectedTags[i+1:]...)
 			return
 		}
 	}
-	m.filter.SelectedTags = append(m.filter.SelectedTags, tag)
+	d.SelectedTags = append(d.SelectedTags, tag)
 }
 
 func (m Model) renderFilterModal() string {
@@ -858,12 +885,13 @@ func (m Model) renderFilterModal() string {
 		return rail + dot + " " + m.theme.Title.Render(label)
 	}
 
+	draft := m.filterModal.Draft
 	sb.WriteString(m.theme.MutedText.Render(i18n.T("Status & Scope", "状态与范围")) + "\n")
-	sb.WriteString(renderToggle(0, i18n.T("Pinned only", "仅显示置顶 (Pinned)"), m.filter.PinnedOnly) + "\n")
-	sb.WriteString(renderToggle(1, i18n.T("Running only", "仅显示运行中 (Running)"), m.filter.RunningOnly) + "\n")
-	sb.WriteString(renderToggle(2, i18n.T("Missing directory only", "仅显示目录已失效"), m.filter.MissingDirOnly) + "\n")
-	sb.WriteString(renderToggle(3, i18n.T("Desktop sessions (a to switch)", "切换到 Desktop 会话（按 a 切换）"), m.filter.DesktopMode) + "\n")
-	sb.WriteString(renderToggle(4, i18n.T("Show empty sessions (0 steps)", "显示空白会话 (0 步)"), m.filter.ShowEmpty) + "\n\n")
+	sb.WriteString(renderToggle(0, i18n.T("Pinned only", "仅显示置顶 (Pinned)"), draft.PinnedOnly) + "\n")
+	sb.WriteString(renderToggle(1, i18n.T("Running only", "仅显示运行中 (Running)"), draft.RunningOnly) + "\n")
+	sb.WriteString(renderToggle(2, i18n.T("Missing directory only", "仅显示目录已失效"), draft.MissingDirOnly) + "\n")
+	sb.WriteString(renderToggle(3, i18n.T("Desktop sessions (a to switch)", "切换到 Desktop 会话（按 a 切换）"), draft.DesktopMode) + "\n")
+	sb.WriteString(renderToggle(4, i18n.T("Show empty sessions (0 steps)", "显示空白会话 (0 步)"), draft.ShowEmpty) + "\n\n")
 
 	// Time window inline segmented pills
 	sb.WriteString(m.theme.MutedText.Render(i18n.T("Time Window", "时间范围")) + "\n")
@@ -880,7 +908,7 @@ func (m Model) renderFilterModal() string {
 	}
 	var pills []string
 	for _, win := range windows {
-		if m.filter.TimeWindow == win.val {
+		if draft.TimeWindow == win.val {
 			pills = append(pills, m.theme.HeaderPillOn.Render(win.label))
 		} else {
 			pills = append(pills, m.theme.HeaderPill.Render(win.label))
@@ -892,7 +920,7 @@ func (m Model) renderFilterModal() string {
 		sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Filter by Tags", "标签筛选")) + "\n")
 		for ti, tc := range m.filterModal.AllTags {
 			active := false
-			for _, sel := range m.filter.SelectedTags {
+			for _, sel := range draft.SelectedTags {
 				if sel == tc.Tag {
 					active = true
 					break
@@ -911,7 +939,7 @@ func (m Model) renderFilterModal() string {
 		sb.WriteString("\n" + resetRail + m.theme.MutedText.Render(i18n.T("Reset all filters", "重置以上所有筛选条件")) + "\n")
 	}
 
-	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Space/Enter toggle · ←/→ time · r reset · Esc close", "Space/Enter 切换 · ←/→ 时间 · r 重置全部 · Esc 关闭")))
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Space toggle · ←/→ time · r reset · Enter apply · Esc cancel", "Space 勾选 · ←/→ 时间 · r 重置 · Enter 确认 · Esc 取消")))
 	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 

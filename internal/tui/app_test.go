@@ -1864,3 +1864,90 @@ func TestModalOverlayRendersToastOnError(t *testing.T) {
 		t.Fatalf("expected modal overlay view to render toast %q, got:\n%s", m.toastText, view)
 	}
 }
+
+func TestFilterModalDraftSpaceEnterEsc(t *testing.T) {
+	now := time.Now()
+	sessions := []model.Session{
+		{
+			DisplayTitle: "Pinned CLI",
+			IsCLI:        true,
+			SectionID:    "work",
+			Raw:          agy.RawSession{ID: "s1", StepCount: 10, LastModified: now},
+			Meta:         store.SessionMeta{Pinned: true, Tags: []string{"bug"}},
+		},
+		{
+			DisplayTitle: "Regular CLI",
+			IsCLI:        true,
+			SectionID:    "work",
+			Raw:          agy.RawSession{ID: "s2", StepCount: 5, LastModified: now.Add(-48 * time.Hour)},
+		},
+	}
+
+	m := Model{
+		cfg:         config.DefaultConfig(),
+		theme:       DefaultTheme(),
+		width:       100,
+		height:      30,
+		allSessions: sessions,
+		filtered:    sessions,
+		excerpts:    make(map[string]string),
+		counts:      model.SectionCounts(sessions, false, false),
+		filter:      model.FilterState{GroupByProject: true},
+	}
+	(&m).rebuildEntries()
+
+	// 1. Open filter modal, press Space on PinnedOnly (cursor 0) -> draft changes, live filter unchanged
+	(&m).openFilterModal()
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = updated.(Model)
+	if !m.filterModal.Draft.PinnedOnly || m.filter.PinnedOnly {
+		t.Fatalf("expected draft.PinnedOnly=true and m.filter.PinnedOnly=false, got draft=%v live=%v", m.filterModal.Draft.PinnedOnly, m.filter.PinnedOnly)
+	}
+	if len(m.filtered) != 2 {
+		t.Fatalf("expected live filtered list unchanged before Enter, got %d", len(m.filtered))
+	}
+
+	// Move to TimeWindow (cursor 5) and press Right -> draft changes to 24h, live unchanged
+	m.filterModal.Cursor = 5
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m = updated.(Model)
+	if m.filterModal.Draft.TimeWindow != "24h" || m.filter.TimeWindow != "" {
+		t.Fatalf("expected draft.TimeWindow='24h' and live='', got draft=%q live=%q", m.filterModal.Draft.TimeWindow, m.filter.TimeWindow)
+	}
+
+	// 2. Press Esc -> discards all draft changes and closes modal
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected modalNone on Esc, got %v", m.activeModal)
+	}
+	if m.filter.PinnedOnly || m.filter.TimeWindow != "" || len(m.filtered) != 2 {
+		t.Fatalf("expected Esc to discard draft edits, got filter=%+v len=%d", m.filter, len(m.filtered))
+	}
+
+	// 3. Re-open, toggle PinnedOnly with Space, press Enter -> applies and closes
+	(&m).openFilterModal()
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected modalNone on Enter, got %v", m.activeModal)
+	}
+	if !m.filter.PinnedOnly || len(m.filtered) != 1 || m.filtered[0].Raw.ID != "s1" {
+		t.Fatalf("expected Enter to apply PinnedOnly and filter to s1, got filter=%+v filtered=%+v", m.filter, m.filtered)
+	}
+
+	// 4. Re-open, press 'r' -> resets draft, then Enter -> clears PinnedOnly
+	(&m).openFilterModal()
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(Model)
+	if m.filterModal.Draft.PinnedOnly || !m.filter.PinnedOnly {
+		t.Fatalf("expected 'r' to reset draft only before Enter")
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.filter.PinnedOnly || len(m.filtered) != 2 {
+		t.Fatalf("expected Enter after 'r' to restore 2 sessions, got filter=%+v len=%d", m.filter, len(m.filtered))
+	}
+}
