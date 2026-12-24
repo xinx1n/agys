@@ -54,7 +54,7 @@ func BuildSessions(raw []agy.RawSession, metaMap map[string]store.SessionMeta, c
 		s := Session{
 			Raw:       r,
 			Meta:      m,
-			IsCLI:     r.AppDataDir == "antigravity-cli" || r.HasLocalDB,
+			IsCLI:     r.AppDataDir == "antigravity-cli" || (r.AppDataDir == "" && r.HasLocalDB),
 			IsRunning: strings.Contains(strings.ToUpper(r.Status), "RUNNING"),
 		}
 

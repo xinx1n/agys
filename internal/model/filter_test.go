@@ -73,6 +73,25 @@ func TestParseQueryAndApplyFilter(t *testing.T) {
 	if got := ApplyFilter(withGhost, FilterState{ShowEmpty: true}, nil, now); len(got) != 3 {
 		t.Fatalf("expected 3 sessions with ShowEmpty=true, got %d", len(got))
 	}
+
+	// Verify Desktop isolation (even when HasLocalDB=true) and subagent exclusion
+	mixed := BuildSessions([]agy.RawSession{
+		{ID: "cli-1", Title: "CLI", AppDataDir: "antigravity-cli", HasLocalDB: true, StepCount: 5, LastModified: now},
+		{ID: "desk-1", Title: "Desktop", AppDataDir: "antigravity", HasLocalDB: true, StepCount: 5, LastModified: now},
+		{ID: "sub-1", Title: "Sub", AppDataDir: "antigravity", AgentName: "self", StepCount: 10, LastModified: now},
+	}, map[string]store.SessionMeta{}, cfg)
+	if mixed[1].IsCLI {
+		t.Fatalf("expected Desktop session with HasLocalDB=true to have IsCLI=false")
+	}
+	if got := ApplyFilter(mixed, FilterState{DesktopMode: false}, nil, now); len(got) != 1 || got[0].Raw.ID != "cli-1" {
+		t.Fatalf("expected only cli-1 in CLI mode, got %+v", got)
+	}
+	if got := ApplyFilter(mixed, FilterState{DesktopMode: true}, nil, now); len(got) != 1 || got[0].Raw.ID != "desk-1" {
+		t.Fatalf("expected only desk-1 in Desktop mode, got %+v", got)
+	}
+	if dc := SectionCounts(mixed, true); dc[SectionAll] != 1 {
+		t.Fatalf("expected Desktop SectionCounts=1, got %d", dc[SectionAll])
+	}
 }
 
 func TestParseQueryIgnoresBarePrefixes(t *testing.T) {

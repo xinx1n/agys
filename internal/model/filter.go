@@ -84,7 +84,7 @@ func (s SortField) Prev() SortField {
 // FilterState holds all active TUI/CLI filtering and sorting criteria.
 type FilterState struct {
 	SectionID      string
-	IncludeApp     bool
+	DesktopMode    bool
 	GroupByProject bool
 	ShowEmpty      bool
 	PinnedOnly     bool
@@ -225,7 +225,10 @@ func ApplyFilter(sessions []Session, state FilterState, ftsHits map[string]agy.F
 
 	candidates := make([]Session, 0, len(sessions))
 	for _, s := range sessions {
-		if !state.IncludeApp && !s.IsCLI {
+		if IsSubagentSession(s) {
+			continue
+		}
+		if state.DesktopMode == s.IsCLI {
 			continue
 		}
 		if !state.ShowEmpty && IsEmptyGhostSession(s) {
@@ -356,12 +359,20 @@ func IsEmptyGhostSession(s Session) bool {
 		s.Meta.Note == ""
 }
 
-// SectionCounts returns session counts per section ID respecting includeApp and showEmpty.
-func SectionCounts(sessions []Session, includeApp bool, showEmpty ...bool) map[string]int {
+// IsSubagentSession reports whether s is a child/subagent session.
+func IsSubagentSession(s Session) bool {
+	return s.Raw.IsSubagent()
+}
+
+// SectionCounts returns session counts per section ID respecting desktopMode and showEmpty.
+func SectionCounts(sessions []Session, desktopMode bool, showEmpty ...bool) map[string]int {
 	allowEmpty := len(showEmpty) > 0 && showEmpty[0]
 	counts := make(map[string]int)
 	for _, s := range sessions {
-		if !includeApp && !s.IsCLI {
+		if IsSubagentSession(s) {
+			continue
+		}
+		if desktopMode == s.IsCLI {
 			continue
 		}
 		if !allowEmpty && IsEmptyGhostSession(s) {

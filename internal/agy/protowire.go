@@ -192,8 +192,26 @@ func extractFirstStringField(entry []byte) string {
 	return string(entry[n+lnBytes : n+lnBytes+int(ln)])
 }
 
+// EncodeSingleStringSubmessage encodes a protobuf submessage containing a single wire-type-2 string field.
+func EncodeSingleStringSubmessage(fieldNum uint64, val string) []byte {
+	var buf bytes.Buffer
+	var tagBuf [binary.MaxVarintLen64]byte
+	tn := binary.PutUvarint(tagBuf[:], (fieldNum<<3)|2)
+	buf.Write(tagBuf[:tn])
+	var lenBuf [binary.MaxVarintLen64]byte
+	ln := binary.PutUvarint(lenBuf[:], uint64(len(val)))
+	buf.Write(lenBuf[:ln])
+	buf.WriteString(val)
+	return buf.Bytes()
+}
+
 // SetProtoTopStringField replaces (or appends if absent) a top-level wire-type-2 string field.
 func SetProtoTopStringField(data []byte, targetField uint64, newValue string) ([]byte, error) {
+	return SetProtoTopBytesField(data, targetField, []byte(newValue))
+}
+
+// SetProtoTopBytesField replaces (or appends if absent) a top-level wire-type-2 length-delimited field.
+func SetProtoTopBytesField(data []byte, targetField uint64, newValue []byte) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(len(data) + len(newValue) + 8)
 
@@ -243,7 +261,7 @@ func SetProtoTopStringField(data []byte, targetField uint64, newValue string) ([
 					var lenBuf [binary.MaxVarintLen64]byte
 					k := binary.PutUvarint(lenBuf[:], uint64(len(newValue)))
 					out.Write(lenBuf[:k])
-					out.WriteString(newValue)
+					out.Write(newValue)
 					replaced = true
 				}
 			} else {
@@ -261,7 +279,7 @@ func SetProtoTopStringField(data []byte, targetField uint64, newValue string) ([
 		var lenBuf [binary.MaxVarintLen64]byte
 		k := binary.PutUvarint(lenBuf[:], uint64(len(newValue)))
 		out.Write(lenBuf[:k])
-		out.WriteString(newValue)
+		out.Write(newValue)
 	}
 	return out.Bytes(), nil
 }

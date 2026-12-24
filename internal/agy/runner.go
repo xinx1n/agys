@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -62,6 +63,14 @@ func RunClean(id string) (string, error) {
 	cmd := exec.Command("agy", "conversations", "clean", "-y", id)
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
+}
+
+// OpenDesktopApp launches or focuses the Antigravity Desktop application.
+func OpenDesktopApp() error {
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf(i18n.T("opening Antigravity App is not supported on %s", "当前系统 (%s) 暂不支持直接打开 Antigravity App"), runtime.GOOS)
+	}
+	return exec.Command("open", "-a", "Antigravity").Start()
 }
 
 // OpenDirectory opens target directory in Finder (default on macOS) or a custom command.

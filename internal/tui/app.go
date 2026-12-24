@@ -158,7 +158,8 @@ type Model struct {
 	usageErr     string
 	usageLastTry time.Time
 	usageRegion  usageRegion
-	usageFetcher func(context.Context) (*agy.UsageSnapshot, error)
+	usageFetcher   func(context.Context) (*agy.UsageSnapshot, error)
+	openDesktopApp func() error
 
 	launchDir     string
 	pendingLaunch *LaunchAction
@@ -198,17 +199,18 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 	}
 
 	m := Model{
-		cfg:          cfg,
-		cfgPath:      cfgPath,
-		metaStore:    metaStore,
-		theme:        DefaultTheme(),
-		filter:       initialFilter,
-		searchInput:  ti,
-		showPreview:  true,
-		collapsed:    collapsed,
-		excerpts:     make(map[string]string),
-		usageFetcher: agy.FetchUsage,
-		launchDir:    launchDir,
+		cfg:            cfg,
+		cfgPath:        cfgPath,
+		metaStore:      metaStore,
+		theme:          DefaultTheme(),
+		filter:         initialFilter,
+		searchInput:    ti,
+		showPreview:    true,
+		collapsed:      collapsed,
+		excerpts:       make(map[string]string),
+		usageFetcher:   agy.FetchUsage,
+		openDesktopApp: agy.OpenDesktopApp,
+		launchDir:      launchDir,
 	}
 	if metaStore != nil && cfg.UsageEnabled() {
 		if raw, ok, err := metaStore.GetUIState("usage_cache"); err == nil && ok && raw != "" {
@@ -222,8 +224,15 @@ func NewModel(cfg *config.Config, cfgPath string, metaStore *store.Store, initia
 	if err := (&m).reloadAllSessions(); err != nil {
 		return Model{}, err
 	}
-	m.lastDataFP = agy.DataFingerprint(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), m.filter.IncludeApp)
+	m.lastDataFP = agy.DataFingerprint(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), m.filter.DesktopMode)
 	return m, nil
+}
+
+func (m Model) activeHome() string {
+	if m.filter.DesktopMode {
+		return config.ExpandHome(m.cfg.AppHome)
+	}
+	return config.ExpandHome(m.cfg.CLIHome)
 }
 
 // PendingLaunch returns any action requested by the user upon TUI exit.
@@ -243,7 +252,7 @@ func (m *Model) buildTabs() {
 func (m *Model) reloadAllSessions() error {
 	cliHome := config.ExpandHome(m.cfg.CLIHome)
 	appHome := config.ExpandHome(m.cfg.AppHome)
-	raw, err := agy.LoadSessions(cliHome, appHome, m.filter.IncludeApp)
+	raw, err := agy.LoadSessions(cliHome, appHome, m.filter.DesktopMode)
 	if err != nil {
 		return err
 	}
@@ -253,7 +262,7 @@ func (m *Model) reloadAllSessions() error {
 	}
 	m.metaMap = metaMap
 	m.allSessions = model.BuildSessions(raw, metaMap, m.cfg)
-	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp, m.filter.ShowEmpty)
+	m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
 	m.applyFilter()
 	return nil
 }
@@ -269,7 +278,7 @@ func (m *Model) reloadMetaAndApply() {
 		raw[i] = s.Raw
 	}
 	m.allSessions = model.BuildSessions(raw, metaMap, m.cfg)
-	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp, m.filter.ShowEmpty)
+	m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
 	m.applyFilter()
 }
 
@@ -277,7 +286,7 @@ func (m *Model) applyFilter() {
 	m.filter.Query = m.searchInput.Value()
 	ftQuery := model.EffectiveFullTextQuery(m.filter)
 	if ftQuery != "" {
-		dbPath := filepath.Join(config.ExpandHome(m.cfg.CLIHome), "conversation_summaries.db")
+		dbPath := filepath.Join(m.activeHome(), "conversation_summaries.db")
 		hits, err := agy.SearchFullText(dbPath, ftQuery, 200)
 		if err == nil {
 			m.ftsHits = hits
@@ -441,7 +450,7 @@ func (m *Model) loadSelectedExcerpt() {
 	}
 	dbPath := s.Raw.OriginDBPath
 	if dbPath == "" {
-		dbPath = filepath.Join(config.ExpandHome(m.cfg.CLIHome), "conversation_summaries.db")
+		dbPath = filepath.Join(m.activeHome(), "conversation_summaries.db")
 	}
 	if excerpt, err := agy.FetchPromptExcerpt(dbPath, s.Raw.ID); err == nil {
 		m.excerpts[s.Raw.ID] = excerpt
@@ -500,7 +509,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case autoRefreshTickMsg:
 		if m.activeModal == modalNone && m.cfg != nil {
-			fp := agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+			fp := agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
 			if fp != "" && fp != m.lastDataFP {
 				m.lastDataFP = fp
 				m.excerpts = make(map[string]string)
@@ -521,7 +530,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.excerpts = make(map[string]string)
 		_ = m.reloadAllSessions()
 		if m.cfg != nil {
-			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
 		}
 		if msg.isClean {
 			return m, m.showToast(i18n.T("✓ Session deleted", "✓ 已删除会话"), false)
@@ -854,7 +863,17 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if !s.IsCLI {
-			return m, m.showToast(i18n.T("App sessions cannot be resumed via agy --resume", "此会话为 App 会话，暂不支持直接用 agy --resume 启动"), true)
+			copyText := s.DisplayTitle
+			if copyText == "" {
+				copyText = s.Raw.ID
+			}
+			_ = CopyToClipboard(copyText)
+			if m.openDesktopApp != nil {
+				if err := m.openDesktopApp(); err == nil {
+					return m, m.showToast(i18n.T("✓ Opened Antigravity App (title copied for search)", "✓ 已打开 Antigravity App，并复制标题便于搜索"), false)
+				}
+			}
+			return m, m.showToast(i18n.T("✓ Copied session title (open in Antigravity App)", "✓ 已复制会话标题（请在 Antigravity App 中打开）"), false)
 		}
 		var addDir string
 		if s.Meta.OverrideDir != "" {
@@ -897,6 +916,12 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		s, ok := m.selectedSession()
 		if !ok {
 			return m, m.showToast(i18n.T("Select a session first", "请先选中一条具体会话"), true)
+		}
+		if !s.IsCLI {
+			if err := CopyToClipboard(s.Raw.ID); err != nil {
+				return m, m.showToast(i18n.T("Copy failed: ", "复制失败: ")+err.Error(), true)
+			}
+			return m, m.showToast(i18n.T("✓ Copied session ID: ", "✓ 已复制会话 ID: ")+s.Raw.ID, false)
 		}
 		cmdStr := "agy --resume " + s.Raw.ID
 		if err := CopyToClipboard(cmdStr); err != nil {
@@ -963,12 +988,16 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.showToast(i18n.T("Sort: ", "排序: ")+m.filter.Sort.LabelWithOrder(m.filter.SortAsc), false)
 
 	case "a":
-		m.filter.IncludeApp = !m.filter.IncludeApp
+		m.filter.DesktopMode = !m.filter.DesktopMode
+		m.excerpts = make(map[string]string)
 		_ = m.reloadAllSessions()
-		if m.filter.IncludeApp {
-			return m, m.showToast(i18n.T("Scope: CLI + App sessions", "显示范围: CLI + App 全部会话"), false)
+		if m.cfg != nil {
+			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
 		}
-		return m, m.showToast(i18n.T("Scope: CLI sessions only", "显示范围: 仅 CLI 会话"), false)
+		if m.filter.DesktopMode {
+			return m, m.showToast(i18n.T("Switched to Desktop sessions", "已切换到 Desktop 会话"), false)
+		}
+		return m, m.showToast(i18n.T("Switched to CLI sessions", "已切换到 CLI 会话"), false)
 
 	case "v":
 		m.showPreview = !m.showPreview
@@ -987,7 +1016,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.showToast(i18n.T("Refresh failed: ", "刷新失败: ")+err.Error(), true)
 		}
 		if m.cfg != nil {
-			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
 		}
 		return m, tea.Batch(m.showToast(i18n.T("✓ Session list refreshed", "✓ 已刷新会话列表"), false), m.triggerUsageFetch(false))
 	}
@@ -1180,7 +1209,7 @@ func (m Model) activeTagCounts() []store.TagCount {
 	}
 	validIDs := make(map[string]bool, len(m.allSessions))
 	for _, s := range m.allSessions {
-		if !m.filter.IncludeApp && !s.IsCLI {
+		if m.filter.DesktopMode == s.IsCLI {
 			continue
 		}
 		if !m.filter.ShowEmpty && model.IsEmptyGhostSession(s) {
@@ -1293,13 +1322,13 @@ func (m *Model) renderTopBar() string {
 	if !m.filter.GroupByProject {
 		viewPill = i18n.T("Timeline", "时间线")
 	}
-	srcPill := "CLI"
-	if m.filter.IncludeApp {
-		srcPill = "CLI+App"
+	srcPill := m.theme.HeaderPill.Render("CLI")
+	if m.filter.DesktopMode {
+		srcPill = m.theme.HeaderPillOn.Render("Desktop")
 	}
 	baseRight := strings.Join([]string{
 		m.theme.HeaderPill.Render(viewPill),
-		m.theme.HeaderPill.Render(srcPill),
+		srcPill,
 		m.theme.HeaderPill.Render(m.filter.Sort.LabelWithOrder(m.filter.SortAsc)),
 	}, " ")
 
@@ -1882,7 +1911,7 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 	// Status & Section Pill bar
 	srcTag := "CLI"
 	if !s.IsCLI {
-		srcTag = "App"
+		srcTag = "Desktop"
 	}
 	pills := []string{
 		m.theme.StatusBadge(s.IsRunning),
@@ -2016,8 +2045,12 @@ func (m Model) renderFooter() string {
 			{"q", i18n.T("quit", "退出")},
 		}
 	case m.filter.GroupByProject:
+		enterDesc := i18n.T("resume", "恢复")
+		if m.filter.DesktopMode {
+			enterDesc = i18n.T("open app", "打开 App")
+		}
 		hints = []hint{
-			{"Enter", i18n.T("resume", "恢复")},
+			{"Enter", enterDesc},
 			{"y", i18n.T("path", "路径")},
 			{"c", "cd"},
 			{"m", i18n.T("timeline", "时间线")},
@@ -2026,16 +2059,24 @@ func (m Model) renderFooter() string {
 			{"g", i18n.T("section", "分区")},
 			{"n", i18n.T("note", "备注")},
 			{"d", i18n.T("dir", "目录")},
-			{"x", i18n.T("maint", "维护")},
-			{"r", i18n.T("refresh", "刷新")},
-			{"/", i18n.T("search", "搜索")},
-			{"f", i18n.T("filter", "筛选")},
-			{"s", i18n.T("sort", "排序")},
-			{"q", i18n.T("quit", "退出")},
 		}
+		if !m.filter.DesktopMode {
+			hints = append(hints, hint{"x", i18n.T("maint", "维护")})
+		}
+		hints = append(hints,
+			hint{"r", i18n.T("refresh", "刷新")},
+			hint{"/", i18n.T("search", "搜索")},
+			hint{"f", i18n.T("filter", "筛选")},
+			hint{"s", i18n.T("sort", "排序")},
+			hint{"q", i18n.T("quit", "退出")},
+		)
 	default:
+		enterDesc := i18n.T("resume", "恢复")
+		if m.filter.DesktopMode {
+			enterDesc = i18n.T("open app", "打开 App")
+		}
 		hints = []hint{
-			{"Enter", i18n.T("resume", "恢复")},
+			{"Enter", enterDesc},
 			{"y", i18n.T("path", "路径")},
 			{"c", "cd"},
 			{"m", i18n.T("grouped", "分组")},
@@ -2043,13 +2084,17 @@ func (m Model) renderFooter() string {
 			{"g", i18n.T("section", "分区")},
 			{"n", i18n.T("note", "备注")},
 			{"d", i18n.T("dir", "目录")},
-			{"x", i18n.T("maint", "维护")},
-			{"r", i18n.T("refresh", "刷新")},
-			{"/", i18n.T("search", "搜索")},
-			{"f", i18n.T("filter", "筛选")},
-			{"s", i18n.T("sort", "排序")},
-			{"q", i18n.T("quit", "退出")},
 		}
+		if !m.filter.DesktopMode {
+			hints = append(hints, hint{"x", i18n.T("maint", "维护")})
+		}
+		hints = append(hints,
+			hint{"r", i18n.T("refresh", "刷新")},
+			hint{"/", i18n.T("search", "搜索")},
+			hint{"f", i18n.T("filter", "筛选")},
+			hint{"s", i18n.T("sort", "排序")},
+			hint{"q", i18n.T("quit", "退出")},
+		)
 	}
 
 	sep := m.theme.FooterSep.Render(" · ")

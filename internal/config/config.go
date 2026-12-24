@@ -36,12 +36,21 @@ type SectionConfig struct {
 // Config holds user preferences and section classification rules for agys.
 type Config struct {
 	Language      string          `toml:"language,omitempty"` // "auto", "en", or "zh"
-	DefaultSource string          `toml:"default_source"`     // "cli" or "all"
+	DefaultSource string          `toml:"default_source"`     // "cli" or "desktop"
 	CLIHome       string          `toml:"cli_home"`
 	AppHome       string          `toml:"app_home"`
 	OpenCommand   string          `toml:"open_command"`
 	ShowUsage     *bool           `toml:"show_usage,omitempty"`
 	Sections      []SectionConfig `toml:"sections"`
+}
+
+// DefaultDesktop reports whether config defaults to Desktop mode instead of CLI mode.
+func (c *Config) DefaultDesktop() bool {
+	if c == nil {
+		return false
+	}
+	src := strings.ToLower(strings.TrimSpace(c.DefaultSource))
+	return src == "desktop" || src == "app"
 }
 
 // UsageEnabled reports whether TopBar quota display and background usage fetch are enabled.

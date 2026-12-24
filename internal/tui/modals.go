@@ -777,8 +777,12 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case 2:
 			m.filter.MissingDirOnly = !m.filter.MissingDirOnly
 		case 3:
-			m.filter.IncludeApp = !m.filter.IncludeApp
+			m.filter.DesktopMode = !m.filter.DesktopMode
+			m.excerpts = make(map[string]string)
 			_ = m.reloadAllSessions()
+			if m.cfg != nil {
+				m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
+			}
 		case 4:
 			m.filter.ShowEmpty = !m.filter.ShowEmpty
 			_ = m.reloadAllSessions()
@@ -819,7 +823,7 @@ func (m *Model) resetFilters() {
 	m.filter.ShowEmpty = false
 	m.filter.TimeWindow = ""
 	m.filter.SelectedTags = nil
-	m.counts = model.SectionCounts(m.allSessions, m.filter.IncludeApp, m.filter.ShowEmpty)
+	m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
 }
 
 func (m *Model) toggleSelectedTag(tag string) {
@@ -858,7 +862,7 @@ func (m Model) renderFilterModal() string {
 	sb.WriteString(renderToggle(0, i18n.T("Pinned only", "仅显示置顶 (Pinned)"), m.filter.PinnedOnly) + "\n")
 	sb.WriteString(renderToggle(1, i18n.T("Running only", "仅显示运行中 (Running)"), m.filter.RunningOnly) + "\n")
 	sb.WriteString(renderToggle(2, i18n.T("Missing directory only", "仅显示目录已失效"), m.filter.MissingDirOnly) + "\n")
-	sb.WriteString(renderToggle(3, i18n.T("Include Antigravity App sessions", "包含 Antigravity App 会话"), m.filter.IncludeApp) + "\n")
+	sb.WriteString(renderToggle(3, i18n.T("Desktop sessions (a to switch)", "切换到 Desktop 会话（按 a 切换）"), m.filter.DesktopMode) + "\n")
 	sb.WriteString(renderToggle(4, i18n.T("Show empty sessions (0 steps)", "显示空白会话 (0 步)"), m.filter.ShowEmpty) + "\n\n")
 
 	// Time window inline segmented pills
@@ -933,22 +937,23 @@ type dirModalState struct {
 func (m *Model) openDirModal() {
 	var state dirModalState
 	if g, ok := m.selectedGroupHeader(); ok {
-		var cliIDs []string
+		var targetIDs []string
+		wantCLI := !m.filter.DesktopMode
 		for _, s := range g.Sessions {
-			if s.IsCLI {
-				cliIDs = append(cliIDs, s.Raw.ID)
+			if s.IsCLI == wantCLI {
+				targetIDs = append(targetIDs, s.Raw.ID)
 			}
 		}
-		if len(cliIDs) == 0 {
-			m.setToastImmediate(i18n.T("No CLI sessions to update in this group", "该项目组内没有可修改目录的 CLI 会话"), true)
+		if len(targetIDs) == 0 {
+			m.setToastImmediate(i18n.T("No sessions to update in this group", "该项目组内没有可修改目录的会话"), true)
 			return
 		}
 		state = dirModalState{
 			IsBatch:     true,
-			SessionIDs:  cliIDs,
-			Title:       i18n.Tf("Group %s (%d sessions)", "项目组 %s (%d 条会话)", g.Name, len(cliIDs)),
+			SessionIDs:  targetIDs,
+			Title:       i18n.Tf("Group %s (%d sessions)", "项目组 %s (%d 条会话)", g.Name, len(targetIDs)),
 			OriginalDir: g.Dir,
-			IsCLI:       true,
+			IsCLI:       wantCLI,
 		}
 	} else if s, ok := m.selectedSession(); ok {
 		state = dirModalState{
@@ -1015,20 +1020,22 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.dirModal.Mode = 0
 			return m, nil
 		case "1":
-			if !m.dirModal.IsCLI {
-				m.activeModal = modalNone
-				return m, m.showToast(i18n.T("Only CLI sessions support updating agy directory directly", "仅 CLI 会话支持直接修改 agy 关联目录"), true)
-			}
 			cfgDir, err := config.ConfigDir()
 			if err != nil {
 				return m, m.showToast(i18n.T("Failed to get config dir: ", "获取配置目录失败: ")+err.Error(), true)
 			}
+			targetHome := config.ExpandHome(m.cfg.CLIHome)
+			if !m.dirModal.IsCLI {
+				targetHome = config.ExpandHome(m.cfg.AppHome)
+			}
 			res, err := agy.RelocateSessions(agy.RelocateRequest{
-				CLIHome:    config.ExpandHome(m.cfg.CLIHome),
-				BackupRoot: filepath.Join(cfgDir, "backups"),
-				SessionIDs: m.dirModal.SessionIDs,
-				OldDir:     m.dirModal.OriginalDir,
-				NewDir:     m.dirModal.ChosenDir,
+				CLIHome:                targetHome,
+				IsDesktop:              !m.dirModal.IsCLI,
+				BackupRoot:             filepath.Join(cfgDir, "backups"),
+				SessionIDs:             m.dirModal.SessionIDs,
+				OldDir:                 m.dirModal.OriginalDir,
+				NewDir:                 m.dirModal.ChosenDir,
+				IncludeOrphanSubagents: m.dirModal.IsBatch,
 			})
 			if err != nil {
 				return m, m.showToast(i18n.T("Update directory failed: ", "修改目录失败: ")+err.Error(), true)
@@ -1038,8 +1045,17 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.excerpts = make(map[string]string)
 			_ = m.reloadAllSessions()
-			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+			m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
 			m.activeModal = modalNone
+			if !m.dirModal.IsCLI {
+				if len(res.ChildIDs) > 0 {
+					return m, m.showToast(i18n.Tf("✓ Updated Desktop dir for %d sessions (+%d subagents · reopen App to refresh · backup: %s)", "✓ 已修改 %d 条 Desktop 会话目录（含 %d 条子会话 · 重启 App 生效 · 备份: %s）", len(res.RelocatedIDs), len(res.ChildIDs), res.BackupID), false)
+				}
+				return m, m.showToast(i18n.Tf("✓ Updated Desktop dir for %d sessions (reopen App to refresh · backup: %s)", "✓ 已修改 %d 条 Desktop 会话目录（重启 App 生效 · 备份: %s）", len(res.RelocatedIDs), res.BackupID), false)
+			}
+			if len(res.ChildIDs) > 0 {
+				return m, m.showToast(i18n.Tf("✓ Updated directory for %d sessions (+%d subagents · backup: %s)", "✓ 已修改 %d 条会话的关联目录（含 %d 条子会话 · 备份: %s）", len(res.RelocatedIDs), len(res.ChildIDs), res.BackupID), false)
+			}
 			return m, m.showToast(i18n.Tf("✓ Updated directory for %d sessions (backup: %s)", "✓ 已修改 %d 条会话的关联目录 (备份: %s)", len(res.RelocatedIDs), res.BackupID), false)
 
 		case "2":
@@ -1151,17 +1167,33 @@ func (m Model) renderDirModal() (string, int) {
 
 		recPill := m.theme.HeaderPillOn.Render(i18n.T("Recommended", "推荐"))
 		if m.dirModal.IsBatch {
-			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Batch update agy directory", "[1] 批量修改 agy 关联目录")) + " " + recPill + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render(i18n.Tf("Update agy directory for %d sessions in this group (auto-backup & rollback)", "更新组内 %d 条对话的 agy 目录路径，自动备份可回滚", len(m.dirModal.SessionIDs))) + "\n\n")
+			title1 := i18n.T("[1] Batch update agy directory", "[1] 批量修改 agy 关联目录")
+			desc1 := i18n.Tf("Update agy directory for %d sessions in this group (auto-backup & rollback)", "更新组内 %d 条对话的 agy 目录路径，自动备份可回滚", len(m.dirModal.SessionIDs))
+			if !m.dirModal.IsCLI {
+				title1 = i18n.T("[1] Batch update Desktop directory", "[1] 批量修改 Desktop 关联目录")
+				desc1 = i18n.Tf("Update Desktop directory for %d sessions & sync project config (reopen App to refresh, auto-backup)", "更新组内 %d 条 Desktop 对话目录并同步项目配置（重启 App 生效，自动备份）", len(m.dirModal.SessionIDs))
+			}
+			sb.WriteString("  " + m.theme.Title.Render(title1) + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(desc1) + "\n\n")
 			sb.WriteString(m.theme.MutedText.Render(i18n.T("Press 1 to run · Esc back", "按 1 执行 · Esc 返回")))
 		} else {
-			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[1] Update agy directory directly", "[1] 直接修改 agy 关联目录")) + " " + recPill + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Update the session's recorded path directly (auto-backup, no fork)", "直接更新会话记录中的目录路径，自动备份可回滚，不产生 fork")) + "\n\n")
+			title1 := i18n.T("[1] Update agy directory directly", "[1] 直接修改 agy 关联目录")
+			desc1 := i18n.T("Update the session's recorded path directly (auto-backup, no fork)", "直接更新会话记录中的目录路径，自动备份可回滚，不产生 fork")
+			desc2 := i18n.T("Keep agy files untouched; pass --add-dir on resume", "不改动 agy 文件，恢复会话时自动附带 --add-dir")
+			desc3 := i18n.T("Remove mapping and restore original agy directory", "移除映射记录，恢复显示 agy 原始目录")
+			if !m.dirModal.IsCLI {
+				title1 = i18n.T("[1] Update Desktop directory directly", "[1] 直接修改 Desktop 关联目录")
+				desc1 = i18n.T("Update Desktop session's recorded directory & sync project config (reopen App to refresh, auto-backup)", "直接更新 Desktop 会话目录并同步项目配置（重启 App 生效，自动备份可回滚）")
+				desc2 = i18n.T("Keep Desktop files untouched; regroup in agys only", "不改动 Desktop 文件，仅在 agys 内切换分组目录")
+				desc3 = i18n.T("Remove mapping and restore original Desktop directory", "移除映射记录，恢复显示 Desktop 原始目录")
+			}
+			sb.WriteString("  " + m.theme.Title.Render(title1) + " " + recPill + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(desc1) + "\n\n")
 			sb.WriteString("  " + m.theme.Title.Render(i18n.T("[2] Map in agys only", "[2] 仅在 agys 内映射")) + "\n")
-			sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Keep agy files untouched; pass --add-dir on resume", "不改动 agy 文件，恢复会话时自动附带 --add-dir")) + "\n")
+			sb.WriteString("      " + m.theme.MutedText.Render(desc2) + "\n")
 			if m.dirModal.HasOverride {
 				sb.WriteString("\n  " + m.theme.Title.Render(i18n.T("[3] Clear agys directory mapping", "[3] 清除 agys 目录映射")) + "\n")
-				sb.WriteString("      " + m.theme.MutedText.Render(i18n.T("Remove mapping and restore original agy directory", "移除映射记录，恢复显示 agy 原始目录")) + "\n")
+				sb.WriteString("      " + m.theme.MutedText.Render(desc3) + "\n")
 				sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Press 1 / 2 / 3 · Esc back", "按 1 / 2 / 3 执行 · Esc 返回")))
 			} else {
 				sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Press 1 / 2 · Esc back", "按 1 / 2 执行 · Esc 返回")))
@@ -1251,7 +1283,7 @@ func (m *Model) openInputModal(purpose inputPurpose) tea.Cmd {
 		Title:        title,
 		CurrentTitle: s.DisplayTitle,
 		IsCLI:        s.IsCLI,
-		SyncNative:   purpose == inputAlias && s.IsCLI,
+		SyncNative:   purpose == inputAlias,
 		Input:        ti,
 	}
 	return tea.DisableMouse
@@ -1263,7 +1295,7 @@ func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.activeModal = modalNone
 		return m, tea.EnableMouseCellMotion
 	case "tab":
-		if m.inputModal.Purpose == inputAlias && m.inputModal.IsCLI {
+		if m.inputModal.Purpose == inputAlias {
 			m.inputModal.SyncNative = !m.inputModal.SyncNative
 			return m, nil
 		}
@@ -1274,14 +1306,17 @@ func (m Model) updateInputModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if val == "" {
 					return m, m.showToast(i18n.T("Native title cannot be empty (Tab to switch to alias-only)", "原生重命名标题不能为空（按 Tab 切仅别名可留空清除）"), true)
 				}
-				cliHome := config.ExpandHome(m.cfg.CLIHome)
-				if err := agy.RenameConversation(cliHome, m.inputModal.SessionID, val); err != nil {
+				targetHome := config.ExpandHome(m.cfg.CLIHome)
+				if !m.inputModal.IsCLI {
+					targetHome = config.ExpandHome(m.cfg.AppHome)
+				}
+				if err := agy.RenameConversation(targetHome, m.inputModal.SessionID, val); err != nil {
 					return m, m.showToast(i18n.T("Rename failed: ", "重命名失败: ")+err.Error(), true)
 				}
 				_ = m.metaStore.SetAlias(m.inputModal.SessionID, "")
 				m.excerpts = make(map[string]string)
 				_ = m.reloadAllSessions()
-				m.lastDataFP = agy.DataFingerprint(cliHome, config.ExpandHome(m.cfg.AppHome), m.filter.IncludeApp)
+				m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
 				m.activeModal = modalNone
 				return m, tea.Batch(tea.EnableMouseCellMotion, m.showToast(i18n.T("✓ Renamed conversation: ", "✓ 已重命名对话: ")+val, false))
 			}
@@ -1329,20 +1364,20 @@ func (m Model) renderInputModal() (string, int, int) {
 
 	if m.inputModal.Purpose == inputAlias {
 		lines = append(lines, "")
-		if m.inputModal.IsCLI {
-			dotOn := lipgloss.NewStyle().Foreground(m.theme.Accent).Render("●")
-			dotOff := m.theme.MutedText.Render("○")
-			nativeLabel := i18n.T("Update native agy title (syncs across agy CLI & agys)", "同步修改 agy 原生标题（agy CLI 与 agys 保持一致）")
-			aliasLabel := i18n.T("Set display alias in agys only (agy files untouched)", "仅在 agys 中设置显示别名（不修改 agy 文件）")
-			if m.inputModal.SyncNative {
-				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render(nativeLabel))
-				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render(aliasLabel))
-			} else {
-				lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render(nativeLabel))
-				lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render(aliasLabel))
-			}
+		dotOn := lipgloss.NewStyle().Foreground(m.theme.Accent).Render("●")
+		dotOff := m.theme.MutedText.Render("○")
+		nativeLabel := i18n.T("Update native agy title (syncs across agy CLI & agys)", "同步修改 agy 原生标题（agy CLI 与 agys 保持一致）")
+		aliasLabel := i18n.T("Set display alias in agys only (agy files untouched)", "仅在 agys 中设置显示别名（不修改 agy 文件）")
+		if !m.inputModal.IsCLI {
+			nativeLabel = i18n.T("Update native Desktop title (reopen App to refresh)", "同步修改 Desktop 原生标题（重启 App 后生效）")
+			aliasLabel = i18n.T("Set display alias in agys only (Desktop files untouched)", "仅在 agys 中设置显示别名（不修改 Desktop 文件）")
+		}
+		if m.inputModal.SyncNative {
+			lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render(nativeLabel))
+			lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render(aliasLabel))
 		} else {
-			lines = append(lines, m.theme.MutedText.Render(i18n.T("  ○ App session: sets display alias in agys only", "  ○ 当前为 App 会话，将仅在 agys 中设置显示别名")))
+			lines = append(lines, "  "+dotOff+" "+m.theme.MutedText.Render(nativeLabel))
+			lines = append(lines, "  "+dotOn+" "+m.theme.TitleSelected.Render(aliasLabel))
 		}
 		lines = append(lines, "", m.theme.MutedText.Render(i18n.T("Enter save · Tab switch mode · Ctrl+U clear · Esc cancel", "Enter 保存 · Tab 切换方式 · Ctrl+U 清空 · Esc 取消")))
 	} else {
@@ -1435,6 +1470,10 @@ func (m *Model) openMaintModal() {
 	s, ok := m.selectedSession()
 	if !ok {
 		m.setToastImmediate(i18n.T("Select a session first", "请先选中一条具体会话"), true)
+		return
+	}
+	if !s.IsCLI || m.filter.DesktopMode {
+		m.setToastImmediate(i18n.T("Compact/delete is disabled for Desktop sessions", "Desktop 会话暂不提供压缩/删除操作"), true)
 		return
 	}
 	m.activeModal = modalMaint
@@ -1643,7 +1682,7 @@ func (m Model) renderHelpModal() string {
 		{"f", i18n.T("Open filter drawer", "打开高级筛选抽屉")},
 		{"Ctrl+L", i18n.T("Clear search & filters", "清空搜索与筛选")},
 		{"s / S", i18n.T("Sort modal / flip order", "选择排序 / 翻转升降序")},
-		{"a", i18n.T("Toggle CLI / All scope", "切换 CLI / 全部范围")},
+		{"a", i18n.T("Switch CLI / Desktop", "切换 CLI / Desktop 会话")},
 	}
 
 	actionItems := []helpItem{

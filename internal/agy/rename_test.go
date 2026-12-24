@@ -126,3 +126,67 @@ func TestRenameConversationEndToEnd(t *testing.T) {
 		t.Fatalf("expected jetbox_summaries_proto.pb to update id1 and keep id2")
 	}
 }
+
+func TestDesktopRenameEndToEnd(t *testing.T) {
+	appHome := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(appHome, "annotations"), 0o755)
+	_ = os.MkdirAll(filepath.Join(appHome, "conversations"), 0o755)
+
+	id1 := "33333333-3333-4333-8333-333333333333"
+	raw1 := append(protoBytesField(1, []byte("Desktop 旧标题")), protoVarintField(2, 12)...)
+
+	sumDBPath := filepath.Join(appHome, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", sumDBPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	_, err = db.Exec(`
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);`)
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	_, _ = db.Exec(`INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, last_user_input_time, app_data_dir, raw_summary) VALUES (?, 'Desktop 旧标题', 10, '2026-12-09 10:00:00+00:00', '["file:///Users/demo/proj"]', '2026-12-09 10:00:00+00:00', 'antigravity', ?)`, id1, raw1)
+	db.Close()
+
+	hubEntry := append(protoBytesField(1, []byte(id1)), protoBytesField(2, raw1)...)
+	hubPath := filepath.Join(appHome, "agyhub_summaries_proto.pb")
+	_ = os.WriteFile(hubPath, protoBytesField(1, hubEntry), 0o600)
+
+	if err := RenameConversation(appHome, id1, "Desktop 新标题"); err != nil {
+		t.Fatalf("Desktop RenameConversation failed: %v", err)
+	}
+
+	sessions, err := LoadSessions("", appHome, true)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("LoadSessions desktop failed: %+v err=%v", sessions, err)
+	}
+	if sessions[0].Title != "Desktop 新标题" || sessions[0].AnnotationTitle != "Desktop 新标题" {
+		t.Fatalf("expected renamed desktop title, got title=%q anno=%q", sessions[0].Title, sessions[0].AnnotationTitle)
+	}
+	hubAfter, _ := os.ReadFile(hubPath)
+	if !strings.Contains(string(hubAfter), "Desktop 新标题") {
+		t.Fatalf("expected agyhub_summaries_proto.pb to contain renamed title")
+	}
+}

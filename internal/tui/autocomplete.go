@@ -102,7 +102,7 @@ func (m *Model) refreshSuggestions() {
 	case suggestPath:
 		seenDir := make(map[string]bool)
 		for _, s := range m.allSessions {
-			if !m.filter.IncludeApp && !s.IsCLI {
+			if model.IsSubagentSession(s) || m.filter.DesktopMode == s.IsCLI {
 				continue
 			}
 			if !m.filter.ShowEmpty && model.IsEmptyGhostSession(s) {

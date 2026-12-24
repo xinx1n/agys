@@ -28,6 +28,9 @@ type RawSession struct {
 	ProjectID       string
 	GroupID         string
 	ParentID        string
+	AgentName       string
+	NestingDepth    int
+	HasParent       bool
 	StepCount       int
 	LastModified    time.Time
 	LastUserInput   time.Time
@@ -56,44 +59,89 @@ func OpenReadOnly(dbPath string) (*sql.DB, error) {
 	return sql.Open("sqlite", u.String())
 }
 
-// LoadSessions reads sessions from cliHome (and optionally appHome) without modifying agy data.
-func LoadSessions(cliHome, appHome string, includeApp bool) ([]RawSession, error) {
-	cliDB := filepath.Join(cliHome, "conversation_summaries.db")
-	cliRows, err := readSummaryDB(cliDB, cliHome)
-	if err != nil {
-		return nil, fmt.Errorf("read cli db %s: %w", cliDB, err)
+// IsSubagent reports whether this row is a child/subagent session that should be hidden from top-level lists.
+func (r RawSession) IsSubagent() bool {
+	return r.ParentID != "" || r.HasParent || r.NestingDepth > 0 || r.AgentName != ""
+}
+
+// LoadSessions reads sessions strictly from either cliHome (desktopMode=false) or appHome (desktopMode=true).
+// Subagent sessions are excluded.
+func LoadSessions(cliHome, appHome string, desktopMode bool) ([]RawSession, error) {
+	if !desktopMode {
+		cliDB := filepath.Join(cliHome, "conversation_summaries.db")
+		cliRows, err := readSummaryDB(cliDB, cliHome)
+		if err != nil {
+			return nil, fmt.Errorf("read cli db %s: %w", cliDB, err)
+		}
+		out := make([]RawSession, 0, len(cliRows))
+		for _, r := range cliRows {
+			if r.IsSubagent() {
+				continue
+			}
+			isCLI := r.AppDataDir == "antigravity-cli" || (r.AppDataDir == "" && r.HasLocalDB)
+			if !isCLI {
+				continue
+			}
+			if r.AppDataDir == "" {
+				r.AppDataDir = "antigravity-cli"
+			}
+			out = append(out, r)
+		}
+		return out, nil
 	}
 
-	seen := make(map[string]bool, len(cliRows))
-	out := make([]RawSession, 0, len(cliRows))
-	for _, r := range cliRows {
-		isCLI := r.AppDataDir == "antigravity-cli" || r.HasLocalDB
-		if !includeApp && !isCLI {
+	if appHome == "" {
+		return nil, nil
+	}
+	appDB := filepath.Join(appHome, "conversation_summaries.db")
+	appRows, err := readSummaryDB(appDB, appHome)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read desktop db %s: %w", appDB, err)
+	}
+	out := make([]RawSession, 0, len(appRows))
+	for _, r := range appRows {
+		if r.IsSubagent() {
 			continue
 		}
-		seen[r.ID] = true
+		isDesktop := r.AppDataDir == "antigravity" || (r.AppDataDir == "" && r.HasLocalDB)
+		if !isDesktop {
+			continue
+		}
+		if r.AppDataDir == "" {
+			r.AppDataDir = "antigravity"
+		}
 		out = append(out, r)
 	}
+	return out, nil
+}
 
-	if includeApp && appHome != "" && appHome != cliHome {
-		appDB := filepath.Join(appHome, "conversation_summaries.db")
-		if _, err := os.Stat(appDB); err == nil {
-			appRows, err := readSummaryDB(appDB, appHome)
-			if err == nil {
-				for _, r := range appRows {
-					if seen[r.ID] {
-						continue
-					}
-					if r.AppDataDir == "" {
-						r.AppDataDir = "antigravity"
-					}
-					seen[r.ID] = true
-					out = append(out, r)
-				}
-			}
+// LoadAllSessions reads non-subagent sessions from both cliHome and appHome, deduplicated by ID.
+func LoadAllSessions(cliHome, appHome string) ([]RawSession, error) {
+	cliOut, cliErr := LoadSessions(cliHome, appHome, false)
+	deskOut, deskErr := LoadSessions(cliHome, appHome, true)
+	if cliErr != nil && len(deskOut) == 0 {
+		return nil, cliErr
+	}
+	if cliErr != nil && deskErr != nil {
+		return nil, cliErr
+	}
+	seen := make(map[string]bool, len(cliOut)+len(deskOut))
+	out := make([]RawSession, 0, len(cliOut)+len(deskOut))
+	for _, r := range cliOut {
+		if !seen[r.ID] {
+			seen[r.ID] = true
+			out = append(out, r)
 		}
 	}
-
+	for _, r := range deskOut {
+		if !seen[r.ID] {
+			seen[r.ID] = true
+			out = append(out, r)
+		}
+	}
 	return out, nil
 }
 
@@ -103,6 +151,20 @@ func readSummaryDB(dbPath, homeDir string) ([]RawSession, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	parented := make(map[string]bool)
+	var hasParentsTable int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='conversation_parents'`).Scan(&hasParentsTable); err == nil && hasParentsTable > 0 {
+		if prows, err := db.Query(`SELECT conversation_id FROM conversation_parents`); err == nil {
+			for prows.Next() {
+				var cid string
+				if err := prows.Scan(&cid); err == nil && strings.TrimSpace(cid) != "" {
+					parented[strings.TrimSpace(cid)] = true
+				}
+			}
+			prows.Close()
+		}
+	}
 
 	const query = `
 		SELECT
@@ -116,6 +178,8 @@ func readSummaryDB(dbPath, homeDir string) ([]RawSession, error) {
 			COALESCE(source, ''),
 			COALESCE(project_id, ''),
 			COALESCE(parent_conversation_id, ''),
+			COALESCE(agent_name, ''),
+			COALESCE(nesting_depth, 0),
 			COALESCE(last_user_input_time, ''),
 			COALESCE(app_data_dir, ''),
 			COALESCE(group_id, '')
@@ -133,13 +197,13 @@ func readSummaryDB(dbPath, homeDir string) ([]RawSession, error) {
 		var (
 			id, title, preview, modStr, wsJSON string
 			status, source, projectID          string
-			parentID, userInputStr, appDir     string
-			groupID                            string
-			stepCount                          int
+			parentID, agentName                string
+			userInputStr, appDir, groupID      string
+			stepCount, nestingDepth            int
 		)
 		if err := rows.Scan(
 			&id, &title, &preview, &stepCount, &modStr, &wsJSON,
-			&status, &source, &projectID, &parentID, &userInputStr, &appDir, &groupID,
+			&status, &source, &projectID, &parentID, &agentName, &nestingDepth, &userInputStr, &appDir, &groupID,
 		); err != nil {
 			return nil, err
 		}
@@ -154,6 +218,9 @@ func readSummaryDB(dbPath, homeDir string) ([]RawSession, error) {
 			ProjectID:      strings.TrimSpace(projectID),
 			GroupID:        strings.TrimSpace(groupID),
 			ParentID:       strings.TrimSpace(parentID),
+			AgentName:      strings.TrimSpace(agentName),
+			NestingDepth:   nestingDepth,
+			HasParent:      parented[strings.TrimSpace(id)],
 			StepCount:      stepCount,
 			LastModified:   ParseTimestamp(modStr),
 			LastUserInput:  ParseTimestamp(userInputStr),
@@ -264,15 +331,14 @@ func ReadAnnotationTitle(pbtxtPath string) string {
 	return strings.TrimSpace(string(m[1]))
 }
 
-// DataFingerprint returns a fast filesystem fingerprint of agy's summary DB, WAL,
-// and annotations directory so the TUI can detect external changes (e.g. renames in agy CLI)
-// without running SQLite queries on every tick.
-func DataFingerprint(cliHome, appHome string, includeApp bool) string {
+// DataFingerprint returns a fast filesystem fingerprint of the active source's summary DB, WAL,
+// and annotations directory so the TUI can detect external changes without running SQLite queries on every tick.
+func DataFingerprint(cliHome, appHome string, desktopMode bool) string {
 	var sb strings.Builder
-	appendHomeFP(&sb, cliHome)
-	if includeApp && appHome != "" && appHome != cliHome {
-		sb.WriteByte('|')
+	if desktopMode {
 		appendHomeFP(&sb, appHome)
+	} else {
+		appendHomeFP(&sb, cliHome)
 	}
 	return sb.String()
 }

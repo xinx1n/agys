@@ -118,10 +118,12 @@ func RenameConversation(cliHome, id, newTitle string) error {
 		return err
 	}
 
-	jetboxPath := filepath.Join(cliHome, "jetbox_summaries_proto.pb")
-	if jbData, err := os.ReadFile(jetboxPath); err == nil && len(jbData) > 0 {
-		if updated, ok, err := UpdateJetboxSummaryTitle(jbData, id, newTitle); err == nil && ok {
-			_ = writeFileAtomic(jetboxPath, updated, 0o600)
+	for _, pbName := range []string{"jetbox_summaries_proto.pb", "agyhub_summaries_proto.pb"} {
+		pbPath := filepath.Join(cliHome, pbName)
+		if jbData, err := os.ReadFile(pbPath); err == nil && len(jbData) > 0 {
+			if updated, ok, err := UpdateJetboxSummaryTitle(jbData, id, newTitle); err == nil && ok {
+				_ = writeFileAtomic(pbPath, updated, 0o600)
+			}
 		}
 	}
 

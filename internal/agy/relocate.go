@@ -1,6 +1,7 @@
 package agy
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -27,22 +28,27 @@ type BackupFileEntry struct {
 
 // BackupManifest describes a backup snapshot created by RelocateSessions.
 type BackupManifest struct {
-	BackupID   string            `json:"backup_id"`
-	CreatedAt  time.Time         `json:"created_at"`
-	CLIHome    string            `json:"cli_home"`
-	SessionIDs []string          `json:"session_ids"`
-	OldDir     string            `json:"old_dir"`
-	NewDir     string            `json:"new_dir"`
-	Files      []BackupFileEntry `json:"files"`
+	BackupID     string            `json:"backup_id"`
+	CreatedAt    time.Time         `json:"created_at"`
+	CLIHome      string            `json:"cli_home"`
+	IsDesktop    bool              `json:"is_desktop,omitempty"`
+	SessionIDs   []string          `json:"session_ids"`
+	OldDir       string            `json:"old_dir"`
+	NewDir       string            `json:"new_dir"`
+	Files        []BackupFileEntry `json:"files"`
+	CreatedFiles []string          `json:"created_files,omitempty"`
 }
 
 // RelocateRequest configures an in-place directory relocation for one or more sessions.
 type RelocateRequest struct {
-	CLIHome    string
-	BackupRoot string
-	SessionIDs []string
-	OldDir     string
-	NewDir     string
+	CLIHome                string
+	BackupRoot             string
+	SessionIDs             []string
+	OldDir                 string
+	NewDir                 string
+	IsDesktop              bool
+	ProjectsDir            string
+	IncludeOrphanSubagents bool
 }
 
 // RelocateResult summarizes a completed in-place directory relocation.
@@ -50,6 +56,7 @@ type RelocateResult struct {
 	BackupID     string
 	BackupDir    string
 	RelocatedIDs []string
+	ChildIDs     []string
 }
 
 // EncodeFileURI converts a local directory path to agy's canonical file:// URI.
@@ -107,6 +114,8 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 	}
 	oldURIs := make(map[string]bool)
 	oldPaths := make(map[string]bool)
+	oldProjectIDs := make(map[string]bool)
+	hadOldURI := make(map[string]bool, len(uniqueIDs))
 	if oldDir != "" {
 		oldPaths[oldDir] = true
 		oldURIs[EncodeFileURI(oldDir)] = true
@@ -114,8 +123,8 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 	}
 
 	for _, id := range uniqueIDs {
-		var status, wsJSON string
-		err := roDB.QueryRow(`SELECT COALESCE(status,''), COALESCE(workspace_uris,'') FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&status, &wsJSON)
+		var status, wsJSON, projectID string
+		err := roDB.QueryRow(`SELECT COALESCE(status,''), COALESCE(workspace_uris,''), COALESCE(project_id,'') FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&status, &wsJSON, &projectID)
 		if err == sql.ErrNoRows {
 			roDB.Close()
 			return nil, fmt.Errorf(i18n.T("session not found in agy index db: %s", "会话不存在于 agy 索引库: %s"), id)
@@ -128,11 +137,133 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 			roDB.Close()
 			return nil, fmt.Errorf(i18n.T("session %s is RUNNING; finish it before changing directory", "会话 %s 正在运行中 (RUNNING)，请先结束对话再修改目录"), id[:min(8, len(id))])
 		}
+		if pid := strings.TrimSpace(projectID); pid != "" {
+			oldProjectIDs[pid] = true
+		}
 		var uris []string
 		if wsJSON != "" && wsJSON != "[]" {
 			_ = json.Unmarshal([]byte(wsJSON), &uris)
 		}
 		for _, u := range uris {
+			hadOldURI[id] = true
+			decoded := DecodeWorkspaceURI(u)
+			if oldDir == "" || decoded == oldDir {
+				oldURIs[u] = true
+				oldURIs[strings.TrimRight(u, "/")] = true
+				if decoded != "" {
+					oldPaths[decoded] = true
+					oldURIs[EncodeFileURI(decoded)] = true
+					oldURIs["file://"+filepath.ToSlash(decoded)] = true
+				}
+			}
+		}
+	}
+
+	// Discover explicit child subagents, side-question threads, and (when batch-relocating) orphan subagents.
+	childrenByParent := make(map[string][]string)
+	if crows, err := roDB.Query(`SELECT conversation_id, parent_conversation_id FROM conversation_summaries WHERE COALESCE(parent_conversation_id, '') != ''`); err == nil {
+		for crows.Next() {
+			var cid, pid string
+			if err := crows.Scan(&cid, &pid); err == nil {
+				cid = strings.TrimSpace(cid)
+				pid = strings.TrimSpace(pid)
+				if cid != "" && pid != "" {
+					childrenByParent[pid] = append(childrenByParent[pid], cid)
+				}
+			}
+		}
+		crows.Close()
+	}
+	var hasParentsTable int
+	if err := roDB.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='conversation_parents'`).Scan(&hasParentsTable); err == nil && hasParentsTable > 0 {
+		if prows, err := roDB.Query(`SELECT conversation_id, parent_id FROM conversation_parents`); err == nil {
+			for prows.Next() {
+				var cid, pid string
+				if err := prows.Scan(&cid, &pid); err == nil {
+					cid = strings.TrimSpace(cid)
+					pid = strings.TrimSpace(pid)
+					if cid != "" && pid != "" {
+						childrenByParent[pid] = append(childrenByParent[pid], cid)
+					}
+				}
+			}
+			prows.Close()
+		}
+	}
+
+	var childIDs []string
+	queue := append([]string{}, uniqueIDs...)
+	enqueueChild := func(cid string) {
+		if cid == "" || targetSet[cid] {
+			return
+		}
+		targetSet[cid] = true
+		childIDs = append(childIDs, cid)
+		queue = append(queue, cid)
+	}
+	bfs := func() {
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			for _, cid := range childrenByParent[cur] {
+				enqueueChild(cid)
+			}
+		}
+	}
+	bfs()
+
+	if req.IncludeOrphanSubagents && oldDir != "" {
+		canonOldDir := config.CanonicalCasePath(oldDir)
+		if orows, err := roDB.Query(`SELECT conversation_id, COALESCE(workspace_uris, '') FROM conversation_summaries WHERE COALESCE(parent_conversation_id, '') = '' AND (COALESCE(agent_name, '') != '' OR COALESCE(nesting_depth, 0) > 0)`); err == nil {
+			for orows.Next() {
+				var cid, wsJSON string
+				if err := orows.Scan(&cid, &wsJSON); err != nil {
+					continue
+				}
+				cid = strings.TrimSpace(cid)
+				if cid == "" || targetSet[cid] {
+					continue
+				}
+				for _, p := range ParseWorkspaceURIs(wsJSON) {
+					if config.CanonicalCasePath(p) == canonOldDir {
+						enqueueChild(cid)
+						break
+					}
+				}
+			}
+			orows.Close()
+		}
+		bfs()
+	}
+
+	summaryIDs := append([]string{}, uniqueIDs...)
+	for _, cid := range childIDs {
+		var status, wsJSON, projectID string
+		err := roDB.QueryRow(`SELECT COALESCE(status,''), COALESCE(workspace_uris,''), COALESCE(project_id,'') FROM conversation_summaries WHERE conversation_id = ?`, cid).Scan(&status, &wsJSON, &projectID)
+		if err == sql.ErrNoRows {
+			// Side-question threads in conversation_parents have no row in conversation_summaries;
+			// mark hadOldURI=true so we only rewrite existing URI/project fields in their DB blob.
+			hadOldURI[cid] = true
+			continue
+		}
+		if err != nil {
+			roDB.Close()
+			return nil, err
+		}
+		if strings.Contains(strings.ToUpper(status), "RUNNING") {
+			roDB.Close()
+			return nil, fmt.Errorf(i18n.T("child session %s is RUNNING; finish it before changing directory", "子会话 %s 正在运行中 (RUNNING)，请先结束对话再修改目录"), cid[:min(8, len(cid))])
+		}
+		summaryIDs = append(summaryIDs, cid)
+		if pid := strings.TrimSpace(projectID); pid != "" {
+			oldProjectIDs[pid] = true
+		}
+		var uris []string
+		if wsJSON != "" && wsJSON != "[]" {
+			_ = json.Unmarshal([]byte(wsJSON), &uris)
+		}
+		for _, u := range uris {
+			hadOldURI[cid] = true
 			decoded := DecodeWorkspaceURI(u)
 			if oldDir == "" || decoded == oldDir {
 				oldURIs[u] = true
@@ -146,6 +277,23 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		}
 	}
 	roDB.Close()
+
+	allIDs := append(append([]string{}, uniqueIDs...), childIDs...)
+
+	var targetProjectID string
+	var createdProjectFile string
+	if req.IsDesktop {
+		projectsDir := strings.TrimSpace(req.ProjectsDir)
+		if projectsDir == "" {
+			projectsDir = filepath.Join(filepath.Dir(filepath.Clean(req.CLIHome)), "config", "projects")
+		}
+		pid, createdPath, err := resolveOrCreateDesktopProject(projectsDir, newDir)
+		if err != nil {
+			return nil, fmt.Errorf(i18n.T("failed to resolve desktop project: %w", "解析或创建 Desktop 项目配置失败: %w"), err)
+		}
+		targetProjectID = pid
+		createdProjectFile = createdPath
+	}
 
 	// Step 2: Create full backup snapshot before mutating anything.
 	shortTag := uniqueIDs[0]
@@ -166,8 +314,9 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		"conversation_summaries.db-wal",
 		"conversation_summaries.db-shm",
 		"jetbox_summaries_proto.pb",
+		"agyhub_summaries_proto.pb",
 	}
-	for _, id := range uniqueIDs {
+	for _, id := range allIDs {
 		relFiles = append(relFiles,
 			filepath.Join("conversations", id+".db"),
 			filepath.Join("conversations", id+".db-wal"),
@@ -179,9 +328,13 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		BackupID:   backupID,
 		CreatedAt:  time.Now(),
 		CLIHome:    req.CLIHome,
-		SessionIDs: uniqueIDs,
+		IsDesktop:  req.IsDesktop,
+		SessionIDs: allIDs,
 		OldDir:     oldDir,
 		NewDir:     newDir,
+	}
+	if createdProjectFile != "" {
+		manifest.CreatedFiles = append(manifest.CreatedFiles, createdProjectFile)
 	}
 	for idx, rel := range relFiles {
 		src := filepath.Join(req.CLIHome, rel)
@@ -203,37 +356,42 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		return nil, fmt.Errorf(i18n.T("failed to write backup manifest: %w", "写入备份清单失败: %w"), err)
 	}
 
-	// Build URI replacer.
+	// Build URI (and Desktop project_id) replacer.
 	newURI := EncodeFileURI(newDir)
 	uriReplacer := func(s string) (string, bool) {
 		trimmed := strings.TrimRight(s, "/")
 		if oldURIs[s] || oldURIs[trimmed] {
 			return newURI, true
 		}
+		if req.IsDesktop && targetProjectID != "" && oldProjectIDs[s] && s != targetProjectID {
+			return targetProjectID, true
+		}
 		return "", false
 	}
 
 	// Step 3: Update each target conversations/<id>.db (trajectory_metadata_blob).
-	for _, id := range uniqueIDs {
+	for _, id := range allIDs {
 		convDBPath := filepath.Join(req.CLIHome, "conversations", id+".db")
 		if _, err := os.Stat(convDBPath); err != nil {
 			continue
 		}
-		if err := rewriteConversationDB(convDBPath, uriReplacer); err != nil {
+		if err := rewriteConversationDB(convDBPath, uriReplacer, req.IsDesktop, hadOldURI[id], newURI, targetProjectID); err != nil {
 			return nil, fmt.Errorf(i18n.T("failed to update session db %s (restore with agys rollback %s): %w", "更新会话库 %s 失败 (可用 agys rollback %s 还原): %w"), id[:min(8, len(id))], backupID, err)
 		}
 	}
 
-	// Step 4: Update conversation_summaries.db (workspace_uris, raw_summary, conversations_fts).
-	if err := rewriteSummaryDB(summaryDBPath, uniqueIDs, oldURIs, oldPaths, newDir, newURI, uriReplacer); err != nil {
+	// Step 4: Update conversation_summaries.db (workspace_uris, project_id, raw_summary, conversations_fts).
+	if err := rewriteSummaryDB(summaryDBPath, summaryIDs, oldURIs, oldPaths, newDir, newURI, req.IsDesktop, targetProjectID, uriReplacer); err != nil {
 		return nil, fmt.Errorf(i18n.T("failed to update index db (restore with agys rollback %s): %w", "更新索引库失败 (可用 agys rollback %s 还原): %w"), backupID, err)
 	}
 
-	// Step 5: Update jetbox_summaries_proto.pb if present.
-	jetboxPath := filepath.Join(req.CLIHome, "jetbox_summaries_proto.pb")
-	if jbData, err := os.ReadFile(jetboxPath); err == nil && len(jbData) > 0 {
-		if updated, count, err := RewriteJetboxSummaryEntries(jbData, targetSet, uriReplacer); err == nil && count > 0 {
-			_ = writeFileAtomic(jetboxPath, updated, 0o600)
+	// Step 5: Update summary proto caches if present.
+	for _, pbName := range []string{"jetbox_summaries_proto.pb", "agyhub_summaries_proto.pb"} {
+		pbPath := filepath.Join(req.CLIHome, pbName)
+		if pbData, err := os.ReadFile(pbPath); err == nil && len(pbData) > 0 {
+			if updated, count, err := RewriteJetboxSummaryEntries(pbData, targetSet, uriReplacer); err == nil && count > 0 {
+				_ = writeFileAtomic(pbPath, updated, 0o600)
+			}
 		}
 	}
 
@@ -241,6 +399,7 @@ func RelocateSessions(req RelocateRequest) (*RelocateResult, error) {
 		BackupID:     backupID,
 		BackupDir:    backupDir,
 		RelocatedIDs: uniqueIDs,
+		ChildIDs:     childIDs,
 	}, nil
 }
 
@@ -255,7 +414,7 @@ func openReadWrite(dbPath string) (*sql.DB, error) {
 	return sql.Open("sqlite", u.String())
 }
 
-func rewriteConversationDB(dbPath string, replacer func(string) (string, bool)) error {
+func rewriteConversationDB(dbPath string, replacer func(string) (string, bool), isDesktop, hadOldURI bool, newURI, targetProjectID string) error {
 	db, err := openReadWrite(dbPath)
 	if err != nil {
 		return err
@@ -287,13 +446,30 @@ func rewriteConversationDB(dbPath string, replacer func(string) (string, bool)) 
 		if len(data) == 0 {
 			continue
 		}
-		rewritten, count, err := RewriteProtoStrings(data, replacer)
-		if err != nil {
-			rows.Close()
-			return err
+		updatedData := data
+		changed := false
+		if rewritten, count, err := RewriteProtoStrings(updatedData, replacer); err == nil && count > 0 {
+			updatedData = rewritten
+			changed = true
 		}
-		if count > 0 {
-			updates = append(updates, blobRow{id: id, data: rewritten})
+		if isDesktop && !hadOldURI && id == "main" {
+			if withF1, err := SetProtoTopBytesField(updatedData, 1, EncodeSingleStringSubmessage(1, newURI)); err == nil {
+				updatedData = withF1
+				changed = true
+			}
+			if withF7, err := SetProtoTopStringField(updatedData, 7, newURI); err == nil {
+				updatedData = withF7
+				changed = true
+			}
+			if targetProjectID != "" {
+				if withF18, err := SetProtoTopStringField(updatedData, 18, targetProjectID); err == nil {
+					updatedData = withF18
+					changed = true
+				}
+			}
+		}
+		if changed {
+			updates = append(updates, blobRow{id: id, data: updatedData})
 		}
 	}
 	rows.Close()
@@ -316,6 +492,8 @@ func rewriteSummaryDB(
 	oldPaths map[string]bool,
 	newDir string,
 	newURI string,
+	isDesktop bool,
+	targetProjectID string,
 	replacer func(string) (string, bool),
 ) error {
 	db, err := openReadWrite(dbPath)
@@ -372,8 +550,14 @@ func rewriteSummaryDB(
 			}
 		}
 
-		if _, err := tx.Exec(`UPDATE conversation_summaries SET workspace_uris = ?, raw_summary = ? WHERE conversation_id = ?`, string(newWSBytes), newRaw, id); err != nil {
-			return err
+		if isDesktop && targetProjectID != "" {
+			if _, err := tx.Exec(`UPDATE conversation_summaries SET workspace_uris = ?, project_id = ?, raw_summary = ? WHERE conversation_id = ?`, string(newWSBytes), targetProjectID, newRaw, id); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.Exec(`UPDATE conversation_summaries SET workspace_uris = ?, raw_summary = ? WHERE conversation_id = ?`, string(newWSBytes), newRaw, id); err != nil {
+				return err
+			}
 		}
 
 		// Update FTS5 workspace column if table exists
@@ -486,7 +670,105 @@ func RollbackBackup(backupRoot, backupID string) (*BackupManifest, error) {
 			return nil, fmt.Errorf(i18n.T("failed to restore file (%s): %w", "恢复文件失败 (%s): %w"), f.RelPath, err)
 		}
 	}
+	for _, createdPath := range m.CreatedFiles {
+		if strings.TrimSpace(createdPath) != "" {
+			if err := os.Remove(createdPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf(i18n.T("failed to remove created file (%s): %w", "清理新建文件失败 (%s): %w"), createdPath, err)
+			}
+		}
+	}
 	return &m, nil
+}
+
+type desktopProjectFile struct {
+	ID               string                  `json:"id"`
+	Name             string                  `json:"name"`
+	ProjectResources desktopProjectResources `json:"projectResources"`
+	PermissionGrants map[string]any          `json:"permissionGrants"`
+	Settings         map[string]any          `json:"settings"`
+	IsWorkspaceOnly  bool                    `json:"isWorkspaceOnly"`
+}
+
+type desktopProjectResources struct {
+	Resources []desktopProjectResource `json:"resources"`
+}
+
+type desktopProjectResource struct {
+	FolderURI string `json:"folderUri,omitempty"`
+	GitFolder *struct {
+		FolderURI string `json:"folderUri,omitempty"`
+	} `json:"gitFolder,omitempty"`
+}
+
+func resolveOrCreateDesktopProject(projectsDir, newDir string) (string, string, error) {
+	entries, err := os.ReadDir(projectsDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", "", err
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || e.Name() == "default-cli-project.json" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(projectsDir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var proj desktopProjectFile
+		if err := json.Unmarshal(data, &proj); err != nil || strings.TrimSpace(proj.ID) == "" {
+			continue
+		}
+		for _, res := range proj.ProjectResources.Resources {
+			uri := res.FolderURI
+			if uri == "" && res.GitFolder != nil {
+				uri = res.GitFolder.FolderURI
+			}
+			if uri == "" {
+				continue
+			}
+			decoded := config.CanonicalCasePath(DecodeWorkspaceURI(uri))
+			if decoded == newDir {
+				return proj.ID, "", nil
+			}
+		}
+	}
+
+	pid, err := newUUIDv4()
+	if err != nil {
+		return "", "", err
+	}
+	proj := desktopProjectFile{
+		ID:   pid,
+		Name: filepath.Base(newDir),
+		ProjectResources: desktopProjectResources{
+			Resources: []desktopProjectResource{
+				{FolderURI: EncodeFileURI(newDir)},
+			},
+		},
+		PermissionGrants: map[string]any{"v2Migrated": true},
+		Settings:         map[string]any{},
+		IsWorkspaceOnly:  false,
+	}
+	outBytes, err := json.MarshalIndent(proj, "", "  ")
+	if err != nil {
+		return "", "", err
+	}
+	outBytes = append(outBytes, '\n')
+	outPath := filepath.Join(projectsDir, pid+".json")
+	if err := writeFileAtomic(outPath, outBytes, 0o644); err != nil {
+		return "", "", err
+	}
+	return pid, outPath, nil
+}
+
+func newUUIDv4() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
 func copyFile(src, dst string) error {

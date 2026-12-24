@@ -76,6 +76,7 @@ func main() {
 
 func newRootCmd() *cobra.Command {
 	var (
+		flagDesktop    bool
 		flagAll        bool
 		flagSection    string
 		flagDirFile    string
@@ -90,14 +91,16 @@ func newRootCmd() *cobra.Command {
 		Short:   i18n.T("Terminal session manager for Antigravity CLI (agy)", "Antigravity CLI (agy) 终端会话管理器"),
 		Long:    i18n.T("agys — Terminal TUI & CLI to search, organize, change session directories, and resume agy CLI sessions.", "agys — 高效检索、筛选、分组并恢复 agy CLI 历史会话的终端 TUI 与 CLI 工具。"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTUI(flagAll, flagSection, flagDirFile, flagLaunchFile)
+			return runTUI(flagDesktop || flagAll, flagSection, flagDirFile, flagLaunchFile)
 		},
 	}
 
 	root.PersistentFlags().StringVar(&flagLang, "lang", "", i18n.T("Language override: auto|en|zh", "界面与输出语言: auto|en|zh"))
 	root.PersistentFlags().StringVar(&flagLaunchFile, "launch-file", "", i18n.T("Write resume launch spec to file for parent shell execution", "将恢复会话参数写入该文件（供 shell wrapper 在父终端 cd 并启动 agy）"))
 	_ = root.PersistentFlags().MarkHidden("launch-file")
-	root.Flags().BoolVar(&flagAll, "all", false, i18n.T("Include Antigravity App sessions", "同时显示 Antigravity App 会话"))
+	root.Flags().BoolVar(&flagDesktop, "desktop", false, i18n.T("Start in Antigravity Desktop sessions mode", "启动时显示 Antigravity Desktop 会话"))
+	root.Flags().BoolVar(&flagAll, "all", false, i18n.T("Alias for --desktop", "等价于 --desktop"))
+	_ = root.Flags().MarkHidden("all")
 	root.Flags().StringVarP(&flagSection, "section", "s", "", i18n.T("Initial section ID", "初始选中的分区 ID"))
 	root.Flags().StringVar(&flagDirFile, "dir-file", "", i18n.T("Write target dir to file before resuming (for shell wrapper)", "退出恢复会话前将目标目录写入该文件（供 shell wrapper 使用）"))
 
@@ -153,20 +156,20 @@ func writeLaunchFile(path, workDir, sessionID, addDir string) error {
 	return os.WriteFile(path, []byte(content), 0o600)
 }
 
-func runTUI(includeApp bool, sectionID, dirFile, launchFile string) error {
+func runTUI(desktopMode bool, sectionID, dirFile, launchFile string) error {
 	cfg, cfgPath, st, err := loadAppContext()
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 
-	if !includeApp && cfg.DefaultSource == "all" {
-		includeApp = true
+	if !desktopMode && cfg.DefaultDesktop() {
+		desktopMode = true
 	}
 
 	initial := model.FilterState{
 		SectionID:      sectionID,
-		IncludeApp:     includeApp,
+		DesktopMode:    desktopMode,
 		GroupByProject: true,
 		Sort:           model.SortModified,
 	}
@@ -244,14 +247,15 @@ func runTUI(includeApp bool, sectionID, dirFile, launchFile string) error {
 
 func newListCmd() *cobra.Command {
 	var (
-		flagJSON  bool
-		flagSec   string
-		flagTags  []string
-		flagQuery string
-		flagAll   bool
-		flagSort  string
-		flagAsc   bool
-		flagLimit int
+		flagJSON    bool
+		flagSec     string
+		flagTags    []string
+		flagQuery   string
+		flagDesktop bool
+		flagAll     bool
+		flagSort    string
+		flagAsc     bool
+		flagLimit   int
 	)
 
 	cmd := &cobra.Command{
@@ -265,8 +269,8 @@ func newListCmd() *cobra.Command {
 			}
 			defer st.Close()
 
-			includeApp := flagAll || cfg.DefaultSource == "all"
-			raw, err := agy.LoadSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), includeApp)
+			desktopMode := flagDesktop || flagAll || cfg.DefaultDesktop()
+			raw, err := agy.LoadSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), desktopMode)
 			if err != nil {
 				return err
 			}
@@ -280,7 +284,7 @@ func newListCmd() *cobra.Command {
 
 			state := model.FilterState{
 				SectionID:    flagSec,
-				IncludeApp:   includeApp,
+				DesktopMode:  desktopMode,
 				SelectedTags: flagTags,
 				Query:        flagQuery,
 				Sort:         sortField,
@@ -289,7 +293,11 @@ func newListCmd() *cobra.Command {
 
 			var ftsHits map[string]agy.FTSHit
 			if ftQ := model.EffectiveFullTextQuery(state); ftQ != "" {
-				dbPath := filepath.Join(config.ExpandHome(cfg.CLIHome), "conversation_summaries.db")
+				home := config.ExpandHome(cfg.CLIHome)
+				if desktopMode {
+					home = config.ExpandHome(cfg.AppHome)
+				}
+				dbPath := filepath.Join(home, "conversation_summaries.db")
 				ftsHits, _ = agy.SearchFullText(dbPath, ftQ, 200)
 			}
 
@@ -322,7 +330,9 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&flagSec, "section", "s", "", i18n.T("Filter by section ID", "按分区 ID 筛选"))
 	cmd.Flags().StringSliceVar(&flagTags, "tag", nil, i18n.T("Filter by tag (repeatable)", "按标签筛选（可多次指定）"))
 	cmd.Flags().StringVarP(&flagQuery, "query", "q", "", i18n.T("Search query or inline syntax", "搜索关键字或行内筛选语法"))
-	cmd.Flags().BoolVar(&flagAll, "all", false, i18n.T("Include App sessions", "包含 App 会话"))
+	cmd.Flags().BoolVar(&flagDesktop, "desktop", false, i18n.T("List Antigravity Desktop sessions", "列出 Antigravity Desktop 会话"))
+	cmd.Flags().BoolVar(&flagAll, "all", false, i18n.T("Alias for --desktop", "等价于 --desktop"))
+	_ = cmd.Flags().MarkHidden("all")
 	cmd.Flags().StringVar(&flagSort, "sort", "modified", i18n.T("Sort field: modified|user|size|steps", "排序方式: modified|user|size|steps"))
 	cmd.Flags().BoolVar(&flagAsc, "asc", false, i18n.T("Sort ascending (default descending)", "升序排列（默认降序）"))
 	cmd.Flags().IntVar(&flagLimit, "limit", 0, i18n.T("Max items to display", "最多显示条数"))
@@ -331,9 +341,10 @@ func newListCmd() *cobra.Command {
 
 func newSearchCmd() *cobra.Command {
 	var (
-		flagJSON  bool
-		flagLimit int
-		flagAll   bool
+		flagJSON    bool
+		flagLimit   int
+		flagDesktop bool
+		flagAll     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "search <query>",
@@ -346,13 +357,18 @@ func newSearchCmd() *cobra.Command {
 			}
 			defer st.Close()
 
+			desktopMode := flagDesktop || flagAll || cfg.DefaultDesktop()
 			query := strings.Join(args, " ")
-			dbPath := filepath.Join(config.ExpandHome(cfg.CLIHome), "conversation_summaries.db")
+			home := config.ExpandHome(cfg.CLIHome)
+			if desktopMode {
+				home = config.ExpandHome(cfg.AppHome)
+			}
+			dbPath := filepath.Join(home, "conversation_summaries.db")
 			hits, err := agy.SearchFullText(dbPath, query, flagLimit)
 			if err != nil {
 				return err
 			}
-			raw, err := agy.LoadSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), flagAll)
+			raw, err := agy.LoadSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), desktopMode)
 			if err != nil {
 				return err
 			}
@@ -407,7 +423,9 @@ func newSearchCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&flagJSON, "json", false, i18n.T("Output as JSON", "以 JSON 格式输出"))
 	cmd.Flags().IntVar(&flagLimit, "limit", 50, i18n.T("Max results to return", "最大返回条数"))
-	cmd.Flags().BoolVar(&flagAll, "all", false, i18n.T("Include App sessions", "包含 App 会话"))
+	cmd.Flags().BoolVar(&flagDesktop, "desktop", false, i18n.T("Search Antigravity Desktop sessions", "搜索 Antigravity Desktop 会话"))
+	cmd.Flags().BoolVar(&flagAll, "all", false, i18n.T("Alias for --desktop", "等价于 --desktop"))
+	_ = cmd.Flags().MarkHidden("all")
 	return cmd
 }
 
@@ -424,7 +442,7 @@ func newPathCmd() *cobra.Command {
 			}
 			defer st.Close()
 
-			raw, err := agy.LoadSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), true)
+			raw, err := agy.LoadAllSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome))
 			if err != nil {
 				return err
 			}
@@ -456,7 +474,7 @@ func newPathCmd() *cobra.Command {
 func newRenameCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename <id-prefix> <new-title>",
-		Short: i18n.T("Rename a CLI conversation (writes to native agy storage)", "重命名 CLI 对话标题（同步写入 agy 原生存储）"),
+		Short: i18n.T("Rename a conversation (writes to native agy/Desktop storage)", "重命名对话标题（同步写入 agy/Desktop 原生存储）"),
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadAppContext()
@@ -464,15 +482,30 @@ func newRenameCmd() *cobra.Command {
 				return err
 			}
 			defer st.Close()
-			id, err := resolveSessionID(cfg, args[0])
+			raw, err := agy.LoadAllSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome))
 			if err != nil {
 				return err
 			}
-			if err := agy.RenameConversation(config.ExpandHome(cfg.CLIHome), id, args[1]); err != nil {
+			prefix := strings.ToLower(args[0])
+			var matched *agy.RawSession
+			for i := range raw {
+				if strings.HasPrefix(strings.ToLower(raw[i].ID), prefix) {
+					matched = &raw[i]
+					break
+				}
+			}
+			if matched == nil {
+				return fmt.Errorf(i18n.T("no matching session ID: %s", "未找到匹配的会话 ID: %s"), prefix)
+			}
+			targetHome := config.ExpandHome(cfg.CLIHome)
+			if matched.AppDataDir != "antigravity-cli" && !(matched.AppDataDir == "" && matched.HasLocalDB) {
+				targetHome = config.ExpandHome(cfg.AppHome)
+			}
+			if err := agy.RenameConversation(targetHome, matched.ID, args[1]); err != nil {
 				return err
 			}
-			_ = st.SetAlias(id, "")
-			fmt.Printf(i18n.T("✓ Renamed session %s -> %s\n", "✓ 已重命名会话 %s -> %s\n"), id[:min(8, len(id))], args[1])
+			_ = st.SetAlias(matched.ID, "")
+			fmt.Printf(i18n.T("✓ Renamed session %s -> %s\n", "✓ 已重命名会话 %s -> %s\n"), matched.ID[:min(8, len(matched.ID))], args[1])
 			return nil
 		},
 	}
@@ -748,7 +781,7 @@ func newRollbackCmd() *cobra.Command {
 }
 
 func resolveSessionID(cfg *config.Config, prefix string) (string, error) {
-	raw, err := agy.LoadSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome), true)
+	raw, err := agy.LoadAllSessions(config.ExpandHome(cfg.CLIHome), config.ExpandHome(cfg.AppHome))
 	if err != nil {
 		return "", err
 	}

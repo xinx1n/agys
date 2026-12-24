@@ -1636,3 +1636,150 @@ func TestInputModalMouseToggle(t *testing.T) {
 		t.Fatalf("expected tea.EnableMouseCellMotion on closing input modal")
 	}
 }
+
+func TestDesktopModeSwitchActionsAndSubagentFilter(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("AGYS_CONFIG_DIR", cfgDir)
+
+	cliHome := t.TempDir()
+	appHome := t.TempDir()
+	projOld := filepath.Join(t.TempDir(), "desk-old")
+	projNew := filepath.Join(t.TempDir(), "desk-new")
+	_ = os.MkdirAll(projOld, 0o755)
+	_ = os.MkdirAll(projNew, 0o755)
+	_ = os.MkdirAll(filepath.Join(cliHome, "conversations"), 0o755)
+	_ = os.MkdirAll(filepath.Join(appHome, "conversations"), 0o755)
+
+	createDB := func(home, appDir, id, title, uri, agentName string) {
+		dbPath := filepath.Join(home, "conversation_summaries.db")
+		db, err := sql.Open("sqlite", dbPath)
+		if err != nil {
+			t.Fatalf("open db: %v", err)
+		}
+		_, err = db.Exec(`
+		CREATE TABLE IF NOT EXISTS conversation_summaries (
+			conversation_id text PRIMARY KEY,
+			title text NOT NULL DEFAULT "",
+			preview text NOT NULL DEFAULT "",
+			step_count integer NOT NULL DEFAULT 0,
+			last_modified_time datetime NOT NULL,
+			workspace_uris text NOT NULL,
+			status text NOT NULL DEFAULT "",
+			source text NOT NULL DEFAULT "",
+			project_id text NOT NULL DEFAULT "",
+			agent_name text NOT NULL DEFAULT "",
+			parent_conversation_id text NOT NULL DEFAULT "",
+			nesting_depth integer NOT NULL DEFAULT 0,
+			battle_id text NOT NULL DEFAULT "",
+			winning_conversation_id text NOT NULL DEFAULT "",
+			not_fully_idle numeric NOT NULL DEFAULT false,
+			killed numeric NOT NULL DEFAULT false,
+			last_user_input_time datetime NOT NULL,
+			last_user_input_step_index integer NOT NULL DEFAULT -1,
+			app_data_dir text NOT NULL DEFAULT "",
+			raw_summary blob,
+			group_id text NOT NULL DEFAULT ""
+		);`)
+		if err != nil {
+			t.Fatalf("create schema: %v", err)
+		}
+		ws := "[]"
+		if uri != "" {
+			ws = `["` + uri + `"]`
+		}
+		_, err = db.Exec(`INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, status, last_user_input_time, app_data_dir, agent_name) VALUES (?, ?, 10, '2026-12-09 10:00:00+00:00', ?, 'CASCADE_RUN_STATUS_IDLE', '2026-12-09 10:00:00+00:00', ?, ?)`,
+			id, title, ws, appDir, agentName)
+		if err != nil {
+			t.Fatalf("insert row: %v", err)
+		}
+		db.Close()
+	}
+
+	createDB(cliHome, "antigravity-cli", "cli-1", "CLI Session", agy.EncodeFileURI(projOld), "")
+	createDB(appHome, "antigravity", "desk-1", "Desktop Session", agy.EncodeFileURI(projOld), "")
+	createDB(appHome, "antigravity", "desk-sub", "", "", "self")
+
+	cfg := config.DefaultConfig()
+	cfg.CLIHome = cliHome
+	cfg.AppHome = appHome
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	m, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	openedApp := false
+	m.openDesktopApp = func() error {
+		openedApp = true
+		return nil
+	}
+	m.width = 110
+	m.height = 30
+
+	// Starts in CLI mode with 1 CLI session
+	if len(m.filtered) != 1 || m.filtered[0].Raw.ID != "cli-1" {
+		t.Fatalf("expected only cli-1 in CLI mode, got %+v", m.filtered)
+	}
+	if bar := ansi.Strip((&m).renderTopBar()); !strings.Contains(bar, "CLI") || strings.Contains(bar, "Desktop") {
+		t.Fatalf("expected CLI pill in TopBar, got %q", bar)
+	}
+
+	// Press 'a' -> switches strictly to Desktop mode (subagent desk-sub excluded)
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m = updated.(Model)
+	if !m.filter.DesktopMode || len(m.filtered) != 1 || m.filtered[0].Raw.ID != "desk-1" {
+		t.Fatalf("expected only desk-1 in Desktop mode, got mode=%v filtered=%+v", m.filter.DesktopMode, m.filtered)
+	}
+	if bar := ansi.Strip((&m).renderTopBar()); !strings.Contains(bar, "Desktop") {
+		t.Fatalf("expected Desktop pill in TopBar, got %q", bar)
+	}
+
+	// Select desk-1 (index 1, after group header 0)
+	m.cursor = 1
+
+	// Pressing 'x' on Desktop does NOT open maint modal
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected maint modal to be blocked on Desktop, got %v", m.activeModal)
+	}
+
+	// Pressing Enter on Desktop calls openDesktopApp without quitting
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if !openedApp {
+		t.Fatalf("expected openDesktopApp to be called on Enter")
+	}
+	if m.pendingLaunch != nil {
+		t.Fatalf("expected no CLI pendingLaunch in Desktop mode")
+	}
+	if cmd != nil && cmd() == tea.Quit() {
+		t.Fatalf("expected Enter on Desktop not to quit TUI")
+	}
+
+	// Pressing 'd' on Desktop opens dir modal and allows relocating via [1]
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	m = updated.(Model)
+	if m.activeModal != modalDir {
+		t.Fatalf("expected modalDir, got %v", m.activeModal)
+	}
+	m.dirModal.Input.SetValue(projNew)
+	m.dirModal.CursorMoved = false
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.dirModal.Mode != 1 {
+		t.Fatalf("expected dirModal Mode=1, got %d", m.dirModal.Mode)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected modalNone after Desktop relocate, got %v (toast=%q)", m.activeModal, m.toastText)
+	}
+	if len(m.filtered) != 1 || m.filtered[0].EffectiveDir != config.CanonicalCasePath(projNew) {
+		t.Fatalf("expected desk-1 relocated to %q, got %+v", projNew, m.filtered)
+	}
+}

@@ -158,3 +158,94 @@ func TestDataFingerprintDetectsAnnotationRename(t *testing.T) {
 		t.Fatalf("expected fingerprint to change after annotation rename, got %q", fp2)
 	}
 }
+
+func TestLoadSessionsStrictIsolationAndSubagentExclusion(t *testing.T) {
+	cliHome := t.TempDir()
+	appHome := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(cliHome, "conversations"), 0o755)
+	_ = os.MkdirAll(filepath.Join(appHome, "conversations"), 0o755)
+
+	setupDB := func(home string) *sql.DB {
+		dbPath := filepath.Join(home, "conversation_summaries.db")
+		db, err := sql.Open("sqlite", dbPath)
+		if err != nil {
+			t.Fatalf("open db: %v", err)
+		}
+		_, err = db.Exec(`
+		CREATE TABLE conversation_summaries (
+			conversation_id text PRIMARY KEY,
+			title text NOT NULL DEFAULT "",
+			preview text NOT NULL DEFAULT "",
+			step_count integer NOT NULL DEFAULT 0,
+			last_modified_time datetime NOT NULL,
+			workspace_uris text NOT NULL,
+			status text NOT NULL DEFAULT "",
+			source text NOT NULL DEFAULT "",
+			project_id text NOT NULL DEFAULT "",
+			agent_name text NOT NULL DEFAULT "",
+			parent_conversation_id text NOT NULL DEFAULT "",
+			nesting_depth integer NOT NULL DEFAULT 0,
+			battle_id text NOT NULL DEFAULT "",
+			winning_conversation_id text NOT NULL DEFAULT "",
+			not_fully_idle numeric NOT NULL DEFAULT false,
+			killed numeric NOT NULL DEFAULT false,
+			last_user_input_time datetime NOT NULL,
+			last_user_input_step_index integer NOT NULL DEFAULT -1,
+			app_data_dir text NOT NULL DEFAULT "",
+			raw_summary blob,
+			group_id text NOT NULL DEFAULT ""
+		);
+		CREATE TABLE conversation_parents (
+			conversation_id TEXT PRIMARY KEY,
+			parent_id TEXT NOT NULL
+		) WITHOUT ROWID;`)
+		if err != nil {
+			t.Fatalf("create schema: %v", err)
+		}
+		return db
+	}
+
+	cliDB := setupDB(cliHome)
+	_, _ = cliDB.Exec(`
+		INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, last_user_input_time, app_data_dir, parent_conversation_id)
+		VALUES
+		('cli-main', 'CLI Main', 10, '2026-12-09 10:00:00+00:00', '["file:///Users/demo/cli"]', '2026-12-09 10:00:00+00:00', 'antigravity-cli', ''),
+		('cli-leaked-app', 'Leaked App', 8, '2026-12-09 09:00:00+00:00', '["file:///Users/demo/app"]', '2026-12-09 09:00:00+00:00', 'antigravity', ''),
+		('cli-sub', 'CLI Subagent', 5, '2026-12-09 08:00:00+00:00', '["file:///Users/demo/cli"]', '2026-12-09 08:00:00+00:00', 'antigravity-cli', 'cli-main');
+	`)
+	cliDB.Close()
+
+	appDB := setupDB(appHome)
+	_, _ = appDB.Exec(`
+		INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, last_user_input_time, app_data_dir, parent_conversation_id, nesting_depth, agent_name)
+		VALUES
+		('desk-main', 'Desktop Main', 20, '2026-12-09 11:00:00+00:00', '["file:///Users/demo/desk"]', '2026-12-09 11:00:00+00:00', 'antigravity', '', 0, ''),
+		('desk-cli', 'CLI in AppDB', 12, '2026-12-09 10:30:00+00:00', '["file:///Users/demo/cli"]', '2026-12-09 10:30:00+00:00', 'antigravity-cli', '', 0, ''),
+		('desk-sub-parent', 'Sub Parent', 4, '2026-12-09 09:00:00+00:00', '[]', '2026-12-09 09:00:00+00:00', 'antigravity', 'desk-main', 1, 'research'),
+		('desk-sub-agent', '', 36, '2026-12-09 08:30:00+00:00', '[]', '2026-12-09 08:30:00+00:00', 'antigravity', '', 0, 'self'),
+		('desk-sub-depth', 'Sub Depth', 3, '2026-12-09 08:00:00+00:00', '[]', '2026-12-09 08:00:00+00:00', 'antigravity', '', 1, ''),
+		('desk-sub-table', 'Sub Table', 2, '2026-12-09 07:30:00+00:00', '[]', '2026-12-09 07:30:00+00:00', 'antigravity', '', 0, '');
+	`)
+	_, _ = appDB.Exec(`INSERT INTO conversation_parents (conversation_id, parent_id) VALUES ('desk-sub-table', 'desk-main')`)
+	appDB.Close()
+	_ = os.WriteFile(filepath.Join(appHome, "conversations", "desk-main.db"), make([]byte, 1024), 0o644)
+
+	cliSessions, err := LoadSessions(cliHome, appHome, false)
+	if err != nil {
+		t.Fatalf("LoadSessions(cli) failed: %v", err)
+	}
+	if len(cliSessions) != 1 || cliSessions[0].ID != "cli-main" {
+		t.Fatalf("expected only cli-main in CLI mode, got %+v", cliSessions)
+	}
+
+	deskSessions, err := LoadSessions(cliHome, appHome, true)
+	if err != nil {
+		t.Fatalf("LoadSessions(desktop) failed: %v", err)
+	}
+	if len(deskSessions) != 1 || deskSessions[0].ID != "desk-main" {
+		t.Fatalf("expected only desk-main in Desktop mode, got %+v", deskSessions)
+	}
+	if !deskSessions[0].HasLocalDB || deskSessions[0].AppDataDir != "antigravity" {
+		t.Fatalf("expected desk-main HasLocalDB=true and AppDataDir=antigravity, got %+v", deskSessions[0])
+	}
+}
