@@ -60,3 +60,20 @@ func TestDiscoverNearbyDirsForRenamedProject(t *testing.T) {
 		t.Fatalf("expected source '附近目录', got %q", cands[0].Source)
 	}
 }
+
+func TestBuildDirCandidatesExcludesMissingKnownDirs(t *testing.T) {
+	root := t.TempDir()
+	existingDir := filepath.Join(root, "existing-proj")
+	missingDir := filepath.Join(root, "deleted-proj")
+	regularFile := filepath.Join(root, "not-a-dir.txt")
+	_ = os.MkdirAll(existingDir, 0o755)
+	_ = os.WriteFile(regularFile, []byte("hi"), 0o644)
+
+	cands, _ := buildDirCandidates("", "", []string{existingDir, missingDir, regularFile})
+	if len(cands) != 1 || cands[0].Path != existingDir {
+		t.Fatalf("expected only existingDir %q, got %+v", existingDir, cands)
+	}
+	if cands[0].Source != i18n.T("Project", "已有项目") {
+		t.Fatalf("expected source '已有项目', got %q", cands[0].Source)
+	}
+}

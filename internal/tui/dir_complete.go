@@ -262,9 +262,12 @@ func buildDirCandidates(rawInput, originalDir string, knownDirs []string) ([]dir
 		add(c)
 	}
 
-	// 3. Known project directories filtered by input
+	// 3. Known project directories filtered by input (only existing directories on disk)
 	q := strings.ToLower(trimmed)
 	for _, d := range knownDirs {
+		if info, err := os.Stat(d); err != nil || !info.IsDir() {
+			continue
+		}
 		if q == "" ||
 			strings.Contains(strings.ToLower(d), q) ||
 			strings.Contains(strings.ToLower(config.ContractHome(d)), q) {

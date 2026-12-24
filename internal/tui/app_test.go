@@ -1783,3 +1783,84 @@ func TestDesktopModeSwitchActionsAndSubagentFilter(t *testing.T) {
 		t.Fatalf("expected desk-1 relocated to %q, got %+v", projNew, m.filtered)
 	}
 }
+
+func TestModalOverlayRendersToastOnError(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("AGYS_CONFIG_DIR", cfgDir)
+
+	cliHome := t.TempDir()
+	projDir := filepath.Join(t.TempDir(), "proj-same")
+	_ = os.MkdirAll(projDir, 0o755)
+	_ = os.MkdirAll(filepath.Join(cliHome, "conversations"), 0o755)
+
+	dbPath := filepath.Join(cliHome, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	_, err = db.Exec(`
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);
+	INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, status, last_user_input_time, app_data_dir)
+	VALUES ('11111111-1111-1111-1111-111111111111', 'Demo', 5, '2026-12-09 10:00:00+00:00', ?, 'CASCADE_RUN_STATUS_IDLE', '2026-12-09 10:00:00+00:00', 'antigravity-cli');
+	`, `["`+agy.EncodeFileURI(projDir)+`"]`)
+	if err != nil {
+		t.Fatalf("insert row: %v", err)
+	}
+	db.Close()
+
+	cfg := config.DefaultConfig()
+	cfg.CLIHome = cliHome
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	m, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	m.width = 100
+	m.height = 30
+	m.cursor = 1
+
+	// Open dir modal and confirm with the SAME directory -> triggers validation error toast.
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.dirModal.Mode != 1 {
+		t.Fatalf("expected dirModal Mode=1, got %d", m.dirModal.Mode)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	m = updated.(Model)
+	if m.activeModal != modalDir || !m.toastErr || m.toastText == "" {
+		t.Fatalf("expected modalDir to stay open with error toast, modal=%v toastErr=%v toast=%q", m.activeModal, m.toastErr, m.toastText)
+	}
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, m.toastText) {
+		t.Fatalf("expected modal overlay view to render toast %q, got:\n%s", m.toastText, view)
+	}
+}

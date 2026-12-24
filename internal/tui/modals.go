@@ -975,7 +975,9 @@ func (m *Model) openDirModal() {
 		for _, p := range []string{sess.EffectiveDir, sess.OriginalDir} {
 			if p != "" && !dirSet[p] {
 				dirSet[p] = true
-				dirs = append(dirs, p)
+				if info, err := os.Stat(p); err == nil && info.IsDir() {
+					dirs = append(dirs, p)
+				}
 			}
 		}
 	}
@@ -1019,7 +1021,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "esc":
 			m.dirModal.Mode = 0
 			return m, nil
-		case "1":
+		case "1", "１":
 			cfgDir, err := config.ConfigDir()
 			if err != nil {
 				return m, m.showToast(i18n.T("Failed to get config dir: ", "获取配置目录失败: ")+err.Error(), true)
@@ -1058,7 +1060,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.showToast(i18n.Tf("✓ Updated directory for %d sessions (backup: %s)", "✓ 已修改 %d 条会话的关联目录 (备份: %s)", len(res.RelocatedIDs), res.BackupID), false)
 
-		case "2":
+		case "2", "２":
 			if m.dirModal.IsBatch {
 				return m, nil
 			}
@@ -1070,7 +1072,7 @@ func (m Model) updateDirModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.activeModal = modalNone
 			return m, m.showToast(i18n.T("✓ Saved agys directory mapping (--add-dir on resume)", "✓ 已保存 agys 目录映射 (恢复时将附带 --add-dir)"), false)
 
-		case "3":
+		case "3", "３":
 			if m.dirModal.IsBatch || !m.dirModal.HasOverride {
 				return m, nil
 			}

@@ -1279,11 +1279,22 @@ func (m Model) renderWithModalOverlay() string {
 		modalStr = m.renderHelpModal()
 	}
 
+	content := modalStr
+	if m.toastText != "" {
+		maxToastW := max(24, min(m.width-6, max(lipgloss.Width(modalStr), 64)))
+		toastMsg := truncateWidth(m.toastText, maxToastW)
+		toastPill := m.theme.ToastOK.Render(toastMsg)
+		if m.toastErr {
+			toastPill = m.theme.ToastErr.Render(toastMsg)
+		}
+		content = lipgloss.JoinVertical(lipgloss.Center, modalStr, "", toastPill)
+	}
+
 	if m.cursorTracker != nil {
 		if cursorOff >= 0 && inputLineRel >= 0 {
 			modalW := lipgloss.Width(modalStr)
-			modalH := lipgloss.Height(modalStr)
-			topRow := max(1, (m.height-modalH)/2+1)
+			totalH := lipgloss.Height(content)
+			topRow := max(1, (m.height-totalH)/2+1)
 			leftCol := max(1, (m.width-modalW)/2+1)
 			row := min(m.height, topRow+2+inputLineRel)
 			col := min(m.width, max(1, leftCol+colPad+cursorOff))
@@ -1292,7 +1303,7 @@ func (m Model) renderWithModalOverlay() string {
 			m.cursorTracker.Set(false, 0, 0)
 		}
 	}
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, modalStr)
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
 }
 
 func (m *Model) renderTopBar() string {
