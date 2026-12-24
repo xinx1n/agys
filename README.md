@@ -2,7 +2,7 @@
 
 # agys
 
-**Terminal Session Manager (TUI & CLI) for [Antigravity CLI (`agy`)](https://antigravity.google)**
+**Terminal Session Manager (TUI & CLI) for [Antigravity CLI (`agy`) & Desktop](https://antigravity.google)**
 
 Fast fuzzy & FTS5 search, project grouping, sections & tags, and safe session directory recovery — right in your terminal.
 

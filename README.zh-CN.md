@@ -2,7 +2,7 @@
 
 # agys
 
-**专为 [Antigravity CLI (`agy`)](https://antigravity.google) 打造的终端会话管理器**
+**专为 [Antigravity CLI (`agy`) 与 Desktop](https://antigravity.google) 打造的终端会话管理器**
 
 项目目录分组、分区与标签整理、FTS5 全文检索、安全修改会话目录与备份回滚，一站式管理终端对话历史。
 

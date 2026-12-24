@@ -58,12 +58,13 @@ changelog:
 release:
   footer: |
     ---
-    ### Upgrade
+    ### Install & Upgrade
     ```bash
-    # Homebrew
-    brew upgrade agys
+    # Homebrew (macOS / Linux)
+    brew install xinx1n/tap/agys   # install
+    brew upgrade agys              # upgrade
 
-    # One-line installer
+    # One-line installer (install or upgrade)
     curl -fsSL https://raw.githubusercontent.com/xinx1n/agys/master/scripts/install.sh | sh
 
     # Go install
