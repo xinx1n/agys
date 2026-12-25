@@ -188,8 +188,10 @@ func runTUI(desktopMode bool, sectionID, dirFile, launchFile string) error {
 	if agy.IsTerminalFile(os.Stdout) {
 		agy.PushTerminalTitle(os.Stdout)
 		agy.SetTerminalTitle(os.Stdout, i18n.T("agys · Sessions", "agys · 会话"))
+		agy.SetTerminalStatus(os.Stdout, "idle", "agys")
 		defer func() {
 			if !launched {
+				agy.ClearTerminalStatus(os.Stdout)
 				cwd, _ := os.Getwd()
 				fallback := config.ContractHome(cwd)
 				if fallback == "" {

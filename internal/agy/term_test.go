@@ -48,6 +48,30 @@ func TestFormatOSC7(t *testing.T) {
 	}
 }
 
+func TestFormatOSC7501(t *testing.T) {
+	tests := []struct {
+		name  string
+		state string
+		app   string
+		want  string
+	}{
+		{name: "idle with app", state: "idle", app: "agys", want: "\x1b]7501;state=idle:app=agys\x1b\\"},
+		{name: "working with app", state: "working", app: "agys", want: "\x1b]7501;state=working:app=agys\x1b\\"},
+		{name: "clear omits app", state: "clear", app: "agys", want: "\x1b]7501;state=clear\x1b\\"},
+		{name: "clear empty app", state: "clear", app: "", want: "\x1b]7501;state=clear\x1b\\"},
+		{name: "empty state", state: "", app: "agys", want: ""},
+		{name: "sanitizes delimiters and controls", state: "id:le;\r\n", app: "ag\x1bys \x07:1", want: "\x1b]7501;state=idle:app=agys1\x1b\\"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := FormatOSC7501(tc.state, tc.app); got != tc.want {
+				t.Fatalf("FormatOSC7501(%q, %q) = %q, want %q", tc.state, tc.app, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRestoreTerminalTitleAndHandoff(t *testing.T) {
 	var restoreBuf bytes.Buffer
 	RestoreTerminalTitle(&restoreBuf, "~/repos/agys")
@@ -59,7 +83,7 @@ func TestRestoreTerminalTitleAndHandoff(t *testing.T) {
 	var handoffBuf bytes.Buffer
 	HandoffTerminalForAgy(&handoffBuf, "/Users/demo/dotfiles")
 	got := handoffBuf.String()
-	for _, want := range []string{"\x1b[23;0t", "\x1b]7;file://", "/Users/demo/dotfiles\x07", "\x1b]0;agy · dotfiles\x07"} {
+	for _, want := range []string{"\x1b]7501;state=clear\x1b\\", "\x1b[23;0t", "\x1b]7;file://", "/Users/demo/dotfiles\x07", "\x1b]0;agy · dotfiles\x07"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected HandoffTerminalForAgy output %q to contain %q", got, want)
 		}

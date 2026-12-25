@@ -74,9 +74,54 @@ func RestoreTerminalTitle(w io.Writer, fallback string) {
 	PopTerminalTitle(w)
 }
 
-// HandoffTerminalForAgy balances the title stack, updates OSC 7 working directory,
-// and sets a concise handoff title so WezTerm/Otty never display a blank tab.
+// sanitizeOSCParam strips control characters, delimiters, and whitespace from OSC 7501 values.
+func sanitizeOSCParam(s string) string {
+	var sb strings.Builder
+	sb.Grow(len(s))
+	for _, r := range s {
+		switch r {
+		case '\x1b', '\x07', '\r', '\n', ';', ':', ' ', '\t':
+			continue
+		default:
+			sb.WriteRune(r)
+		}
+	}
+	return sb.String()
+}
+
+// FormatOSC7501 builds an OSC 7501 program status sequence.
+func FormatOSC7501(state, app string) string {
+	state = sanitizeOSCParam(state)
+	if state == "" {
+		return ""
+	}
+	app = sanitizeOSCParam(app)
+	if state == "clear" || app == "" {
+		return fmt.Sprintf("\x1b]7501;state=%s\x1b\\", state)
+	}
+	return fmt.Sprintf("\x1b]7501;state=%s:app=%s\x1b\\", state, app)
+}
+
+// SetTerminalStatus emits an OSC 7501 program status sequence.
+func SetTerminalStatus(w io.Writer, state, app string) {
+	if w == nil {
+		return
+	}
+	if seq := FormatOSC7501(state, app); seq != "" {
+		_, _ = io.WriteString(w, seq)
+	}
+}
+
+// ClearTerminalStatus clears any previously reported OSC 7501 program status.
+func ClearTerminalStatus(w io.Writer) {
+	SetTerminalStatus(w, "clear", "")
+}
+
+// HandoffTerminalForAgy clears agys's OSC 7501 status, balances the title stack,
+// updates OSC 7 working directory, and sets a concise handoff title so WezTerm/Otty
+// never display a blank tab.
 func HandoffTerminalForAgy(w io.Writer, absDir string) {
+	ClearTerminalStatus(w)
 	PopTerminalTitle(w)
 	if strings.TrimSpace(absDir) != "" {
 		SetTerminalCWD(w, absDir)
