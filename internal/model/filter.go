@@ -91,6 +91,7 @@ type FilterState struct {
 	RunningOnly    bool
 	MissingDirOnly bool
 	TimeWindow     string // "", "24h", "7d", "30d"
+	ArchivedFilter string // "", "active", "archived"
 	SelectedTags   []string
 	Query          string
 	FullTextMode   bool
@@ -245,6 +246,16 @@ func ApplyFilter(sessions []Session, state FilterState, ftsHits map[string]agy.F
 		}
 		if state.MissingDirOnly && (s.EffectiveDir == "" || s.DirExists) {
 			continue
+		}
+		switch state.ArchivedFilter {
+		case "active":
+			if s.IsArchived {
+				continue
+			}
+		case "archived":
+			if !s.IsArchived {
+				continue
+			}
 		}
 		if withinDur > 0 && !s.Raw.LastModified.IsZero() && now.Sub(s.Raw.LastModified) > withinDur {
 			continue

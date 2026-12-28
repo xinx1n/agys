@@ -112,8 +112,9 @@ type Model struct {
 	collapsed   map[string]bool
 	hitboxes    []renderedHitbox
 
-	metaMap    map[string]store.SessionMeta
-	ftsHits    map[string]agy.FTSHit
+	metaMap         map[string]store.SessionMeta
+	desktopProjects map[string]agy.DesktopProject
+	ftsHits         map[string]agy.FTSHit
 	excerpts   map[string]string
 	counts     map[string]int
 	tabs       []tabItem
@@ -141,6 +142,7 @@ type Model struct {
 	sectionModal sectionModalState
 	filterModal  filterModalState
 	dirModal     dirModalState
+	projectModal projectModalState
 	inputModal   inputModalState
 	pathsModal   pathsModalState
 	maintModal   maintModalState
@@ -265,6 +267,10 @@ func (m *Model) reloadAllSessions() error {
 	}
 	m.metaMap = metaMap
 	m.allSessions = model.BuildSessions(raw, metaMap, m.cfg)
+	if appHome != "" {
+		m.desktopProjects = agy.LoadDesktopProjectMap(agy.DefaultProjectsDir(appHome))
+		model.AttachDesktopProjects(m.allSessions, m.desktopProjects)
+	}
 	m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
 	m.applyFilter()
 	return nil
@@ -281,6 +287,7 @@ func (m *Model) reloadMetaAndApply() {
 		raw[i] = s.Raw
 	}
 	m.allSessions = model.BuildSessions(raw, metaMap, m.cfg)
+	model.AttachDesktopProjects(m.allSessions, m.desktopProjects)
 	m.counts = model.SectionCounts(m.allSessions, m.filter.DesktopMode, m.filter.ShowEmpty)
 	m.applyFilter()
 }
@@ -619,6 +626,8 @@ func (m Model) updateModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateFilterModal(msg)
 	case modalDir:
 		return m.updateDirModal(msg)
+	case modalProject:
+		return m.updateProjectModal(msg)
 	case modalInput:
 		return m.updateInputModal(msg)
 	case modalPaths:
@@ -835,6 +844,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filter.RunningOnly = false
 		m.filter.MissingDirOnly = false
 		m.filter.TimeWindow = ""
+		m.filter.ArchivedFilter = ""
 		m.filter.SelectedTags = nil
 		m.applyFilter()
 		return m, m.showToast(i18n.T("Cleared search and filters", "已清空搜索与筛选"), false)
@@ -956,6 +966,10 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.showToast(i18n.T("★ Session pinned", "★ 已置顶会话"), false)
 		}
 		return m, m.showToast(i18n.T("Unpinned session", "已取消置顶"), false)
+
+	case "P":
+		m.openProjectModal()
+		return m, nil
 
 	case "t":
 		m.openTagModal()
@@ -1267,6 +1281,8 @@ func (m Model) renderWithModalOverlay() string {
 	case modalDir:
 		modalStr, cursorOff = m.renderDirModal()
 		inputLineRel = 2
+	case modalProject:
+		modalStr = m.renderProjectModal()
 	case modalInput:
 		modalStr, inputLineRel, cursorOff = m.renderInputModal()
 		colPad = 5 // border(1) + padLeft(2) + rail("┃ ", 2)
@@ -1440,6 +1456,12 @@ func (m Model) renderSearchBar() string {
 	}
 	if m.filter.TimeWindow != "" {
 		chips = append(chips, "<"+m.filter.TimeWindow)
+	}
+	switch m.filter.ArchivedFilter {
+	case "active":
+		chips = append(chips, i18n.T("Active only", "仅未归档"))
+	case "archived":
+		chips = append(chips, i18n.T("Archived only", "仅已归档"))
 	}
 	for _, t := range m.filter.SelectedTags {
 		chips = append(chips, "#"+t)
@@ -1750,6 +1772,9 @@ func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW
 	if s.Meta.OverrideDir != "" {
 		tagStr += bgStr(" ", bg, selected) + m.theme.TagChip.Background(tagChipBg).Render(i18n.T("Moved", "改目录"))
 	}
+	if s.IsArchived {
+		tagStr += bgStr(" ", bg, selected) + withBg(m.theme.MutedText, tagChipBg, false).Padding(0, 1).Render(i18n.T("Archived", "已归档"))
+	}
 
 	metricText, emphasize := m.sessionRightMetric(s, now)
 	rightPart := m.renderMetricStyle(emphasize, selected, bg).Render(metricText)
@@ -1759,6 +1784,8 @@ func (m Model) renderGroupedSessionLine(s model.Session, selected bool, contentW
 	titleStyle := withBg(m.theme.Title, bg, selected)
 	if selected {
 		titleStyle = withBg(m.theme.TitleSelected, bg, true)
+	} else if s.IsArchived {
+		titleStyle = withBg(m.theme.MutedText, bg, false)
 	}
 	titleText := titleStyle.Render(truncateWidth(s.DisplayTitle, titleMaxW))
 
@@ -1794,6 +1821,8 @@ func (m Model) renderFlatCard(s model.Session, selected bool, contentW int, now 
 	titleStyle := withBg(m.theme.Title, bg, selected)
 	if selected {
 		titleStyle = withBg(m.theme.TitleSelected, bg, true)
+	} else if s.IsArchived {
+		titleStyle = withBg(m.theme.MutedText, bg, false)
 	}
 	leftPart := prefix + icon + titleStyle.Render(titleText)
 	gap := max(1, contentW-lipgloss.Width(leftPart)-rightW)
@@ -1817,6 +1846,9 @@ func (m Model) renderFlatCard(s model.Session, selected bool, contentW int, now 
 	}
 	if s.Meta.OverrideDir != "" {
 		tagStr += " " + m.theme.TagChip.Render(i18n.T("Moved", "改目录"))
+	}
+	if s.IsArchived {
+		tagStr += " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Background(m.theme.Surface).Padding(0, 1).Render(i18n.T("Archived", "已归档"))
 	}
 
 	dirDisplay := config.ContractHome(s.EffectiveDir)
@@ -1923,14 +1955,12 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 	}
 
 	// Status & Section Pill bar
-	srcTag := "CLI"
-	if !s.IsCLI {
-		srcTag = "Desktop"
-	}
 	pills := []string{
 		m.theme.StatusBadge(s.IsRunning),
 		m.theme.SectionBadge(s.SectionName, s.SectionColor),
-		m.theme.HeaderPill.Render(srcTag),
+	}
+	if s.IsArchived {
+		pills = append(pills, m.theme.HeaderPill.Render(i18n.T("Archived", "已归档")))
 	}
 	if s.Meta.Pinned {
 		pills = append(pills, lipgloss.NewStyle().Foreground(m.theme.Warning).Background(m.theme.Surface).Padding(0, 1).Render(i18n.T("★ Pinned", "★ 置顶")))
@@ -1946,6 +1976,13 @@ func (m Model) renderSessionInspector(s model.Session, innerW, outerH, w int) st
 		dirBadge = lipgloss.NewStyle().Foreground(m.theme.Success).Render(i18n.T("✓ Directory exists", "✓ 目录存在"))
 	}
 	var pathLines []string
+	if !s.IsCLI {
+		projVal := m.theme.MutedText.Render(i18n.T("None (outside-of-project)", "无项目 (outside-of-project)"))
+		if s.DesktopProjectName != "" {
+			projVal = m.theme.TitleSelected.Render(truncateWidth(s.DesktopProjectName, max(12, w-15)))
+		}
+		pathLines = append(pathLines, m.theme.MutedText.Render(i18n.T("Project    ", "所属项目  "))+projVal)
+	}
 	pathLines = append(pathLines, m.theme.MutedText.Render(i18n.T("Workspace  ", "项目目录  "))+dirBadge)
 	if s.EffectiveDir != "" {
 		pathLines = append(pathLines, wrapWidth(s.EffectiveDir, max(12, w-4))...)
@@ -2050,14 +2087,19 @@ func (m Model) renderFooter() string {
 			{"o", i18n.T("open", "打开")},
 			{"g", i18n.T("section", "分区")},
 			{"d", i18n.T("dir", "改目录")},
-			{"m", i18n.T("timeline", "时间线")},
-			{"z", i18n.T("fold all", "全折叠")},
-			{"r", i18n.T("refresh", "刷新")},
-			{"/", i18n.T("search", "搜索")},
-			{"f", i18n.T("filter", "筛选")},
-			{"s", i18n.T("sort", "排序")},
-			{"q", i18n.T("quit", "退出")},
 		}
+		if m.filter.DesktopMode {
+			hints = append(hints, hint{"P", i18n.T("project", "项目")})
+		}
+		hints = append(hints,
+			hint{"m", i18n.T("timeline", "时间线")},
+			hint{"z", i18n.T("fold all", "全折叠")},
+			hint{"r", i18n.T("refresh", "刷新")},
+			hint{"/", i18n.T("search", "搜索")},
+			hint{"f", i18n.T("filter", "筛选")},
+			hint{"s", i18n.T("sort", "排序")},
+			hint{"q", i18n.T("quit", "退出")},
+		)
 	case m.filter.GroupByProject:
 		enterDesc := i18n.T("resume", "恢复")
 		if m.filter.DesktopMode {
@@ -2074,7 +2116,9 @@ func (m Model) renderFooter() string {
 			{"n", i18n.T("note", "备注")},
 			{"d", i18n.T("dir", "目录")},
 		}
-		if !m.filter.DesktopMode {
+		if m.filter.DesktopMode {
+			hints = append(hints, hint{"P", i18n.T("project", "项目")})
+		} else {
 			hints = append(hints, hint{"x", i18n.T("maint", "维护")})
 		}
 		hints = append(hints,
@@ -2099,7 +2143,9 @@ func (m Model) renderFooter() string {
 			{"n", i18n.T("note", "备注")},
 			{"d", i18n.T("dir", "目录")},
 		}
-		if !m.filter.DesktopMode {
+		if m.filter.DesktopMode {
+			hints = append(hints, hint{"P", i18n.T("project", "项目")})
+		} else {
 			hints = append(hints, hint{"x", i18n.T("maint", "维护")})
 		}
 		hints = append(hints,

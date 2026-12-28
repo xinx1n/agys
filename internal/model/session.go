@@ -29,9 +29,26 @@ type Session struct {
 	SectionName   string
 	SectionColor  string
 	SectionSource string // "override" | "rule" | "unassigned"
-	MatchedRule   string
-	IsCLI         bool
-	IsRunning     bool
+	MatchedRule        string
+	IsCLI              bool
+	IsRunning          bool
+	IsArchived         bool
+	DesktopProjectName string
+}
+
+// AttachDesktopProjects populates DesktopProjectName on non-CLI sessions from loaded Desktop projects.
+func AttachDesktopProjects(sessions []Session, projects map[string]agy.DesktopProject) {
+	if len(projects) == 0 {
+		return
+	}
+	for i := range sessions {
+		if sessions[i].IsCLI {
+			continue
+		}
+		if p, ok := projects[sessions[i].Raw.ProjectID]; ok {
+			sessions[i].DesktopProjectName = p.Name
+		}
+	}
 }
 
 // BuildSessions merges raw agy sessions, sidecar metadata, and section matching rules.
@@ -52,10 +69,11 @@ func BuildSessions(raw []agy.RawSession, metaMap map[string]store.SessionMeta, c
 	for _, r := range raw {
 		m := metaMap[r.ID]
 		s := Session{
-			Raw:       r,
-			Meta:      m,
-			IsCLI:     r.AppDataDir == "antigravity-cli" || (r.AppDataDir == "" && r.HasLocalDB),
-			IsRunning: strings.Contains(strings.ToUpper(r.Status), "RUNNING"),
+			Raw:        r,
+			Meta:       m,
+			IsCLI:      r.AppDataDir == "antigravity-cli" || (r.AppDataDir == "" && r.HasLocalDB),
+			IsRunning:  strings.Contains(strings.ToUpper(r.Status), "RUNNING"),
+			IsArchived: r.Archived,
 		}
 
 		// Title fallback: alias -> annotation -> summary title -> preview -> short ID.

@@ -1951,3 +1951,285 @@ func TestFilterModalDraftSpaceEnterEsc(t *testing.T) {
 		t.Fatalf("expected Enter after 'r' to restore 2 sessions, got filter=%+v len=%d", m.filter, len(m.filtered))
 	}
 }
+
+func TestDesktopInspectorAndProjectBindModal(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("AGYS_CONFIG_DIR", cfgDir)
+
+	geminiRoot := t.TempDir()
+	cliHome := filepath.Join(geminiRoot, "antigravity-cli")
+	appHome := filepath.Join(geminiRoot, "antigravity")
+	projectsDir := filepath.Join(geminiRoot, "config", "projects")
+	_ = os.MkdirAll(filepath.Join(cliHome, "conversations"), 0o755)
+	_ = os.MkdirAll(filepath.Join(appHome, "conversations"), 0o755)
+	_ = os.MkdirAll(projectsDir, 0o755)
+
+	projFolder := filepath.Join(t.TempDir(), "dotfiles-repo")
+	_ = os.MkdirAll(projFolder, 0o755)
+	projID := "926b00f8-e0eb-4a8a-9bac-efc521b591d3"
+	_ = os.WriteFile(filepath.Join(projectsDir, projID+".json"), []byte(`{
+  "id": "`+projID+`",
+  "name": "My Dotfiles",
+  "projectResources": {"resources": [{"folderUri": "`+agy.EncodeFileURI(projFolder)+`"}]}
+}`), 0o644)
+	_ = os.WriteFile(filepath.Join(projectsDir, "ghost.json"), []byte(`{
+  "id": "deadbeef-dead-4dea-8dea-deadbeefdead",
+  "name": "Deleted Ghost Project",
+  "projectResources": {"resources": [{"folderUri": "file:///tmp/definitely-missing-ghost-dir-xyz"}]}
+}`), 0o644)
+
+	ddl := `
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);`
+
+	cliDB, _ := sql.Open("sqlite", filepath.Join(cliHome, "conversation_summaries.db"))
+	_, _ = cliDB.Exec(ddl)
+	cliDB.Close()
+
+	cid := "cfe9cee5-59fe-4025-a141-58919cc200f2"
+	appDB, _ := sql.Open("sqlite", filepath.Join(appHome, "conversation_summaries.db"))
+	_, _ = appDB.Exec(ddl)
+	_, _ = appDB.Exec(`INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, status, project_id, last_user_input_time, app_data_dir) VALUES (?, 'Reviewing Go Zshrc', 6, '2026-12-28 06:47:35+00:00', '', 'CASCADE_RUN_STATUS_IDLE', ?, '2026-12-28 06:47:35+00:00', 'antigravity')`, cid, agy.OutsideOfProjectID)
+	appDB.Close()
+
+	cdb, _ := sql.Open("sqlite", filepath.Join(appHome, "conversations", cid+".db"))
+	_, _ = cdb.Exec(`CREATE TABLE trajectory_metadata_blob (id text PRIMARY KEY, data blob);`)
+	_, _ = cdb.Exec(`INSERT INTO trajectory_metadata_blob (id, data) VALUES ('main', X'322463666539636565352d353966652d343032352d613134312d353839313963633230306632')`)
+	cdb.Close()
+
+	cfg := config.DefaultConfig()
+	cfg.CLIHome = cliHome
+	cfg.AppHome = appHome
+	st, err := store.Open(cfgDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	m, err := NewModel(cfg, filepath.Join(cfgDir, "config.toml"), st, model.FilterState{DesktopMode: true, GroupByProject: true})
+	if err != nil {
+		t.Fatalf("NewModel: %v", err)
+	}
+	m.width = 120
+	m.height = 32
+	m.cursor = 1 // unassigned session
+
+	viewBefore := ansi.Strip(m.View())
+	if !strings.Contains(viewBefore, "outside-of-project") {
+		t.Fatalf("expected inspector to show outside-of-project before binding, got:\n%s", viewBefore)
+	}
+
+	// Open 'P' modal -> excludes deleted ghost project -> pick 'My Dotfiles' -> Enter
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
+	m = updated.(Model)
+	if m.activeModal != modalProject || len(m.projectModal.Options) != 1 || m.projectModal.Options[0].ID != projID {
+		t.Fatalf("expected modalProject with [My Dotfiles], got modal=%v opts=%+v", m.activeModal, m.projectModal.Options)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.activeModal != modalNone {
+		t.Fatalf("expected modalNone after binding Desktop project, got %v (toast=%q)", m.activeModal, m.toastText)
+	}
+	if len(m.filtered) != 1 || m.filtered[0].DesktopProjectName != "My Dotfiles" || m.filtered[0].EffectiveDir != config.CanonicalCasePath(projFolder) {
+		t.Fatalf("expected session bound to My Dotfiles (%q), got %+v", projFolder, m.filtered)
+	}
+
+	viewAfter := ansi.Strip(m.View())
+	if !strings.Contains(viewAfter, "My Dotfiles") {
+		t.Fatalf("expected inspector to show 'My Dotfiles' after binding, got:\n%s", viewAfter)
+	}
+
+	// Pressing 'P' in CLI mode is rejected with toast
+	m.filter.DesktopMode = false
+	m.activeModal = modalNone
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
+	m = updated.(Model)
+	if m.activeModal != modalNone || !m.toastErr {
+		t.Fatalf("expected P in CLI mode to stay in modalNone with error toast, got modal=%v err=%v", m.activeModal, m.toastErr)
+	}
+}
+
+func TestArchivedSessionDisplayInListAndInspector(t *testing.T) {
+	now := time.Now()
+	sessions := []model.Session{
+		{
+			DisplayTitle: "Archived Chat",
+			IsCLI:        false,
+			IsArchived:   true,
+			SectionID:    "work",
+			SectionName:  "工作",
+			SectionColor: "#60A5FA",
+			Raw:          agy.RawSession{ID: "arch-1", StepCount: 5, LastModified: now},
+		},
+		{
+			DisplayTitle: "Active Chat",
+			IsCLI:        false,
+			IsArchived:   false,
+			SectionID:    "work",
+			SectionName:  "工作",
+			SectionColor: "#60A5FA",
+			Raw:          agy.RawSession{ID: "act-1", StepCount: 5, LastModified: now.Add(-time.Hour)},
+		},
+	}
+
+	m := Model{
+		cfg:         config.DefaultConfig(),
+		theme:       DefaultTheme(),
+		width:       120,
+		height:      30,
+		allSessions: sessions,
+		filtered:    sessions,
+		excerpts:    make(map[string]string),
+		counts:      model.SectionCounts(sessions, true, false),
+		filter:      model.FilterState{DesktopMode: true, GroupByProject: true},
+		showPreview: true,
+	}
+	(&m).rebuildEntries()
+	m.cursor = 1 // select arch-1
+
+	viewArch := ansi.Strip(m.View())
+	if !strings.Contains(viewArch, i18n.T("Archived", "已归档")) {
+		t.Fatalf("expected archived badge in list/inspector, got:\n%s", viewArch)
+	}
+
+	// Switch to non-archived session: inspector should not show Archived pill
+	m.cursor = 2
+	insp := ansi.Strip(m.renderSessionInspector(sessions[1], 50, 24, 46))
+	if strings.Contains(insp, i18n.T("Archived", "已归档")) {
+		t.Fatalf("expected non-archived inspector not to show Archived badge, got:\n%s", insp)
+	}
+}
+
+func TestFilterModalArchivedFilter(t *testing.T) {
+	now := time.Now()
+	sessions := []model.Session{
+		{
+			DisplayTitle: "Active Chat",
+			IsCLI:        false,
+			IsArchived:   false,
+			SectionID:    "work",
+			SectionName:  "工作",
+			SectionColor: "#60A5FA",
+			Raw:          agy.RawSession{ID: "act-1", StepCount: 5, LastModified: now},
+		},
+		{
+			DisplayTitle: "Archived Chat",
+			IsCLI:        false,
+			IsArchived:   true,
+			SectionID:    "work",
+			SectionName:  "工作",
+			SectionColor: "#60A5FA",
+			Raw:          agy.RawSession{ID: "arch-1", StepCount: 5, LastModified: now.Add(-time.Hour)},
+		},
+	}
+
+	m := Model{
+		cfg:         config.DefaultConfig(),
+		theme:       DefaultTheme(),
+		width:       120,
+		height:      30,
+		allSessions: sessions,
+		filtered:    sessions,
+		excerpts:    make(map[string]string),
+		counts:      model.SectionCounts(sessions, true, false),
+		filter:      model.FilterState{DesktopMode: true, GroupByProject: true},
+	}
+	(&m).rebuildEntries()
+
+	// 1. Open filter modal, move to row 6 (Archive Status), cycle Space/Right -> "active", live unchanged
+	(&m).openFilterModal()
+	m.filterModal.Cursor = 6
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = updated.(Model)
+	if m.filterModal.Draft.ArchivedFilter != "active" || m.filter.ArchivedFilter != "" {
+		t.Fatalf("expected draft='active' and live='', got draft=%q live=%q", m.filterModal.Draft.ArchivedFilter, m.filter.ArchivedFilter)
+	}
+
+	// Left cycles back to ""
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	m = updated.(Model)
+	if m.filterModal.Draft.ArchivedFilter != "" {
+		t.Fatalf("expected Left from 'active' to return '', got %q", m.filterModal.Draft.ArchivedFilter)
+	}
+
+	// Left again wraps to "archived"
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	m = updated.(Model)
+	if m.filterModal.Draft.ArchivedFilter != "archived" {
+		t.Fatalf("expected Left from '' to wrap to 'archived', got %q", m.filterModal.Draft.ArchivedFilter)
+	}
+
+	// Esc discards draft
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	if m.filter.ArchivedFilter != "" || len(m.filtered) != 2 {
+		t.Fatalf("expected Esc to discard ArchivedFilter, got %q len=%d", m.filter.ArchivedFilter, len(m.filtered))
+	}
+
+	// 2. Re-open, select "active" with Right, press Enter -> filters to act-1 and shows chip
+	(&m).openFilterModal()
+	m.filterModal.Cursor = 6
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.filter.ArchivedFilter != "active" || len(m.filtered) != 1 || m.filtered[0].Raw.ID != "act-1" {
+		t.Fatalf("expected Enter to apply 'active', got filter=%q filtered=%+v", m.filter.ArchivedFilter, m.filtered)
+	}
+	barActive := ansi.Strip(m.renderSearchBar())
+	if !strings.Contains(barActive, i18n.T("Active only", "仅未归档")) {
+		t.Fatalf("expected search bar chip for Active only, got %q", barActive)
+	}
+
+	// 3. Re-open, Right -> "archived", Enter -> filters to arch-1 and shows chip
+	(&m).openFilterModal()
+	m.filterModal.Cursor = 6
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.filter.ArchivedFilter != "archived" || len(m.filtered) != 1 || m.filtered[0].Raw.ID != "arch-1" {
+		t.Fatalf("expected Enter to apply 'archived', got filter=%q filtered=%+v", m.filter.ArchivedFilter, m.filtered)
+	}
+	barArch := ansi.Strip(m.renderSearchBar())
+	if !strings.Contains(barArch, i18n.T("Archived only", "仅已归档")) {
+		t.Fatalf("expected search bar chip for Archived only, got %q", barArch)
+	}
+
+	// 4. Ctrl+L clears ArchivedFilter back to ""
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	m = updated.(Model)
+	if m.filter.ArchivedFilter != "" || len(m.filtered) != 2 {
+		t.Fatalf("expected Ctrl+L to clear ArchivedFilter, got %q len=%d", m.filter.ArchivedFilter, len(m.filtered))
+	}
+
+	// 5. 'r' inside filter modal resets ArchivedFilter
+	(&m).openFilterModal()
+	m.filterModal.Draft.ArchivedFilter = "archived"
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(Model)
+	if m.filterModal.Draft.ArchivedFilter != "" {
+		t.Fatalf("expected 'r' to reset draft ArchivedFilter, got %q", m.filterModal.Draft.ArchivedFilter)
+	}
+}

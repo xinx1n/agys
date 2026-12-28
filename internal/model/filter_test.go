@@ -189,3 +189,22 @@ func TestSortFieldAscDescAndNullsLast(t *testing.T) {
 		t.Fatalf("unexpected group order: %v, %v, %v, %v", groups[0].Key, groups[1].Key, groups[2].Key, groups[3].Key)
 	}
 }
+
+func TestApplyFilterArchived(t *testing.T) {
+	now := time.Now()
+	cfg := config.DefaultConfig()
+	sessions := BuildSessions([]agy.RawSession{
+		{ID: "act-1", Title: "Active", AppDataDir: "antigravity", StepCount: 3, LastModified: now, Archived: false},
+		{ID: "arch-1", Title: "Archived", AppDataDir: "antigravity", StepCount: 3, LastModified: now.Add(-time.Hour), Archived: true},
+	}, map[string]store.SessionMeta{}, cfg)
+
+	if got := ApplyFilter(sessions, FilterState{DesktopMode: true}, nil, now); len(got) != 2 {
+		t.Fatalf("expected 2 sessions when ArchivedFilter is empty, got %d", len(got))
+	}
+	if got := ApplyFilter(sessions, FilterState{DesktopMode: true, ArchivedFilter: "active"}, nil, now); len(got) != 1 || got[0].Raw.ID != "act-1" {
+		t.Fatalf("expected only act-1 for ArchivedFilter='active', got %+v", got)
+	}
+	if got := ApplyFilter(sessions, FilterState{DesktopMode: true, ArchivedFilter: "archived"}, nil, now); len(got) != 1 || got[0].Raw.ID != "arch-1" {
+		t.Fatalf("expected only arch-1 for ArchivedFilter='archived', got %+v", got)
+	}
+}

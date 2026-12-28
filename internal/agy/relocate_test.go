@@ -554,3 +554,166 @@ func TestRelocateCascadesSubagentsAndSideQuestions(t *testing.T) {
 		t.Fatalf("expected orphanOtherID to remain on otherURI")
 	}
 }
+
+func TestDesktopProjectLoadAndMultiFolderRelocate(t *testing.T) {
+	root := t.TempDir()
+	appHome := filepath.Join(root, "antigravity")
+	projectsDir := filepath.Join(root, "config", "projects")
+	backupRoot := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(appHome, "conversations"), 0o755)
+	_ = os.MkdirAll(projectsDir, 0o755)
+
+	d1 := filepath.Join(t.TempDir(), "folder-one")
+	d2 := filepath.Join(t.TempDir(), "folder-two")
+	d3 := filepath.Join(t.TempDir(), "folder-three")
+	for _, d := range []string{d1, d2, d3} {
+		_ = os.MkdirAll(d, 0o755)
+	}
+
+	multiProjID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	_ = os.WriteFile(filepath.Join(projectsDir, multiProjID+".json"), []byte(`{
+  "id": "`+multiProjID+`",
+  "name": "月报_公司和中心",
+  "projectResources": {
+    "resources": [
+      {"folderUri": "`+EncodeFileURI(d1)+`"},
+      {"gitFolder": {"folderUri": "`+EncodeFileURI(d2)+`"}},
+      {"folderUri": "`+EncodeFileURI(d3)+`"}
+    ]
+  }
+}`), 0o644)
+	_ = os.WriteFile(filepath.Join(projectsDir, "default-cli-project.json"), []byte(`{"id":"default-cli-project","name":"CLI Project"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(projectsDir, "sidecar.json"), []byte(`{"id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","name":"swarm/swarm_board","sidecar":{"sidecarId":"swarm/swarm_board"}}`), 0o644)
+
+	projects, err := LoadDesktopProjects(projectsDir)
+	if err != nil {
+		t.Fatalf("LoadDesktopProjects failed: %v", err)
+	}
+	if len(projects) != 1 || projects[0].ID != multiProjID || projects[0].Name != "月报_公司和中心" || len(projects[0].Dirs) != 3 {
+		t.Fatalf("unexpected loaded projects: %+v", projects)
+	}
+
+	cid := "77777777-7777-4777-8777-777777777777"
+	trajOut := append(protoBytesField(6, []byte(cid)), protoBytesField(18, []byte(OutsideOfProjectID))...)
+	rawOut := append(protoBytesField(1, []byte("Unassigned Chat")), protoBytesField(17, trajOut)...)
+
+	sumDBPath := filepath.Join(appHome, "conversation_summaries.db")
+	sumDB, err := sql.Open("sqlite", sumDBPath)
+	if err != nil {
+		t.Fatalf("open summary db: %v", err)
+	}
+	_, err = sumDB.Exec(`
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);
+	CREATE VIRTUAL TABLE conversations_fts USING fts5(
+		conversation_id UNINDEXED, chunk_index UNINDEXED, last_modified_time UNINDEXED,
+		title, workspace, project, user_body, agent_body
+	);`)
+	if err != nil {
+		t.Fatalf("create summary schema: %v", err)
+	}
+	_, _ = sumDB.Exec(`INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, status, project_id, last_user_input_time, app_data_dir, raw_summary) VALUES (?, 'Unassigned Chat', 5, '2026-12-09 10:00:00+00:00', '', 'CASCADE_RUN_STATUS_IDLE', ?, '2026-12-09 10:00:00+00:00', 'antigravity', ?)`, cid, OutsideOfProjectID, rawOut)
+	_, _ = sumDB.Exec(`INSERT INTO conversations_fts (conversation_id, chunk_index, last_modified_time, title, workspace, project, user_body) VALUES (?, 0, '2026-12-09 10:00:00+00:00', 'Unassigned Chat', '', '', 'hello')`, cid)
+	sumDB.Close()
+
+	cdb, _ := sql.Open("sqlite", filepath.Join(appHome, "conversations", cid+".db"))
+	_, _ = cdb.Exec(`CREATE TABLE trajectory_metadata_blob (id text PRIMARY KEY, data blob);`)
+	_, _ = cdb.Exec(`INSERT INTO trajectory_metadata_blob (id, data) VALUES ('main', ?)`, trajOut)
+	cdb.Close()
+
+	hubEntry := append(protoBytesField(1, []byte(cid)), protoBytesField(2, rawOut)...)
+	hubPath := filepath.Join(appHome, "agyhub_summaries_proto.pb")
+	_ = os.WriteFile(hubPath, protoBytesField(1, hubEntry), 0o600)
+
+	// 1) Bind outside-of-project chat to the 3-folder Desktop project
+	if _, err := RelocateSessions(RelocateRequest{
+		CLIHome:           appHome,
+		BackupRoot:        backupRoot,
+		SessionIDs:        []string{cid},
+		IsDesktop:         true,
+		ProjectsDir:       projectsDir,
+		TargetProjectID:   multiProjID,
+		TargetProjectName: "月报_公司和中心",
+		TargetDirs:        projects[0].Dirs,
+	}); err != nil {
+		t.Fatalf("bind multi-folder Desktop project failed: %v", err)
+	}
+
+	sessions, err := LoadSessions("", appHome, true)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("LoadSessions failed: %+v err=%v", sessions, err)
+	}
+	if sessions[0].ProjectID != multiProjID || len(sessions[0].WorkspacePaths) != 3 {
+		t.Fatalf("expected project_id=%q and 3 workspace paths, got %+v", multiProjID, sessions[0])
+	}
+
+	hubAfter, _ := os.ReadFile(hubPath)
+	for _, u := range projects[0].URIs {
+		if !strings.Contains(string(hubAfter), u) {
+			t.Fatalf("expected agyhub_summaries_proto.pb to contain %q", u)
+		}
+	}
+	if !strings.Contains(string(hubAfter), multiProjID) {
+		t.Fatalf("expected agyhub_summaries_proto.pb to contain %q", multiProjID)
+	}
+
+	// Verify FTS project column updated
+	sumRO, _ := OpenReadOnly(sumDBPath)
+	var ftsProj string
+	_ = sumRO.QueryRow(`SELECT project FROM conversations_fts WHERE conversation_id=?`, cid).Scan(&ftsProj)
+	sumRO.Close()
+	if ftsProj != "月报_公司和中心" {
+		t.Fatalf("expected FTS project updated, got %q", ftsProj)
+	}
+
+	// 2) Detach back to outside-of-project, then rollback to restore 3-folder project
+	resDetach, err := RelocateSessions(RelocateRequest{
+		CLIHome:         appHome,
+		BackupRoot:      backupRoot,
+		SessionIDs:      []string{cid},
+		IsDesktop:       true,
+		ProjectsDir:     projectsDir,
+		TargetProjectID: OutsideOfProjectID,
+	})
+	if err != nil {
+		t.Fatalf("detach Desktop project failed: %v", err)
+	}
+
+	sessionsDetached, _ := LoadSessions("", appHome, true)
+	if sessionsDetached[0].ProjectID != OutsideOfProjectID || len(sessionsDetached[0].WorkspacePaths) != 0 {
+		t.Fatalf("expected detached outside-of-project state, got %+v", sessionsDetached[0])
+	}
+	hubDetached, _ := os.ReadFile(hubPath)
+	if strings.Contains(string(hubDetached), EncodeFileURI(d1)) || !strings.Contains(string(hubDetached), OutsideOfProjectID) {
+		t.Fatalf("expected agyhub_summaries_proto.pb cleared of URIs and set to outside-of-project")
+	}
+
+	if _, err := RollbackBackup(backupRoot, resDetach.BackupID); err != nil {
+		t.Fatalf("RollbackBackup detach failed: %v", err)
+	}
+	sessionsRestored, _ := LoadSessions("", appHome, true)
+	if sessionsRestored[0].ProjectID != multiProjID || len(sessionsRestored[0].WorkspacePaths) != 3 {
+		t.Fatalf("expected 3-folder project restored after rollback, got %+v", sessionsRestored[0])
+	}
+}

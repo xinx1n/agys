@@ -37,10 +37,14 @@ type RawSession struct {
 	AppDataDir      string
 	DiskSizeBytes   int64
 	HasLocalDB      bool
+	Archived        bool
 	OriginDBPath    string
 }
 
-var pbtxtTitleRe = regexp.MustCompile(`title:"((?:\\.|[^"\\])*)"`)
+var (
+	pbtxtTitleRe    = regexp.MustCompile(`title:"((?:\\.|[^"\\])*)"`)
+	pbtxtArchivedRe = regexp.MustCompile(`\barchived\s*:\s*true\b`)
+)
 
 // OpenReadOnly opens an existing SQLite database in strict read-only mode.
 func OpenReadOnly(dbPath string) (*sql.DB, error) {
@@ -166,6 +170,17 @@ func readSummaryDB(dbPath, homeDir string) ([]RawSession, error) {
 		}
 	}
 
+	archivedInFTS := make(map[string]bool)
+	if arows, err := db.Query(`SELECT DISTINCT conversation_id FROM conversations_fts WHERE archived = 1`); err == nil {
+		for arows.Next() {
+			var cid string
+			if err := arows.Scan(&cid); err == nil && strings.TrimSpace(cid) != "" {
+				archivedInFTS[strings.TrimSpace(cid)] = true
+			}
+		}
+		arows.Close()
+	}
+
 	const query = `
 		SELECT
 			conversation_id,
@@ -228,10 +243,16 @@ func readSummaryDB(dbPath, homeDir string) ([]RawSession, error) {
 			OriginDBPath:   dbPath,
 		}
 
-		// Resolve annotation title & local conversation DB size.
+		// Resolve annotation title, archived status, & local conversation DB size.
 		annoPath := filepath.Join(homeDir, "annotations", id+".pbtxt")
-		if annoTitle := ReadAnnotationTitle(annoPath); annoTitle != "" {
+		annoTitle, annoArchived, annoExists := ReadAnnotation(annoPath)
+		if annoTitle != "" {
 			s.AnnotationTitle = annoTitle
+		}
+		if annoExists {
+			s.Archived = annoArchived
+		} else {
+			s.Archived = archivedInFTS[strings.TrimSpace(id)]
 		}
 		convFile := filepath.Join(homeDir, "conversations", id+".db")
 		if info, err := os.Stat(convFile); err == nil {
@@ -311,24 +332,29 @@ func ParseTimestamp(s string) time.Time {
 	return time.Time{}
 }
 
-// ReadAnnotationTitle extracts the title field from an annotations/*.pbtxt file.
-func ReadAnnotationTitle(pbtxtPath string) string {
+// ReadAnnotation extracts title and archived status from an annotations/*.pbtxt file.
+func ReadAnnotation(pbtxtPath string) (title string, archived bool, exists bool) {
 	data, err := os.ReadFile(pbtxtPath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return ""
+		return "", false, false
+	}
+	exists = true
+	archived = pbtxtArchivedRe.Match(data)
+	if m := pbtxtTitleRe.FindSubmatch(data); len(m) >= 2 {
+		raw := `"` + string(m[1]) + `"`
+		if unquoted, err := strconv.Unquote(raw); err == nil {
+			title = strings.TrimSpace(unquoted)
+		} else {
+			title = strings.TrimSpace(string(m[1]))
 		}
-		return ""
 	}
-	m := pbtxtTitleRe.FindSubmatch(data)
-	if len(m) < 2 {
-		return ""
-	}
-	raw := `"` + string(m[1]) + `"`
-	if unquoted, err := strconv.Unquote(raw); err == nil {
-		return strings.TrimSpace(unquoted)
-	}
-	return strings.TrimSpace(string(m[1]))
+	return title, archived, true
+}
+
+// ReadAnnotationTitle extracts the title field from an annotations/*.pbtxt file.
+func ReadAnnotationTitle(pbtxtPath string) string {
+	title, _, _ := ReadAnnotation(pbtxtPath)
+	return title
 }
 
 // DataFingerprint returns a fast filesystem fingerprint of the active source's summary DB, WAL,

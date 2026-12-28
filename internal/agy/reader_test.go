@@ -249,3 +249,76 @@ func TestLoadSessionsStrictIsolationAndSubagentExclusion(t *testing.T) {
 		t.Fatalf("expected desk-main HasLocalDB=true and AppDataDir=antigravity, got %+v", deskSessions[0])
 	}
 }
+
+func TestReadArchivedStatusFromAnnotationAndFTSFallback(t *testing.T) {
+	appHome := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(appHome, "annotations"), 0o755)
+	_ = os.MkdirAll(filepath.Join(appHome, "conversations"), 0o755)
+
+	dbPath := filepath.Join(appHome, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	_, err = db.Exec(`
+	CREATE TABLE conversation_summaries (
+		conversation_id text PRIMARY KEY,
+		title text NOT NULL DEFAULT "",
+		preview text NOT NULL DEFAULT "",
+		step_count integer NOT NULL DEFAULT 0,
+		last_modified_time datetime NOT NULL,
+		workspace_uris text NOT NULL,
+		status text NOT NULL DEFAULT "",
+		source text NOT NULL DEFAULT "",
+		project_id text NOT NULL DEFAULT "",
+		agent_name text NOT NULL DEFAULT "",
+		parent_conversation_id text NOT NULL DEFAULT "",
+		nesting_depth integer NOT NULL DEFAULT 0,
+		battle_id text NOT NULL DEFAULT "",
+		winning_conversation_id text NOT NULL DEFAULT "",
+		not_fully_idle numeric NOT NULL DEFAULT false,
+		killed numeric NOT NULL DEFAULT false,
+		last_user_input_time datetime NOT NULL,
+		last_user_input_step_index integer NOT NULL DEFAULT -1,
+		app_data_dir text NOT NULL DEFAULT "",
+		raw_summary blob,
+		group_id text NOT NULL DEFAULT ""
+	);
+	CREATE VIRTUAL TABLE conversations_fts USING fts5(
+		conversation_id UNINDEXED, chunk_index UNINDEXED, last_modified_time UNINDEXED,
+		archived UNINDEXED, title, workspace, project, user_body, agent_body
+	);
+	INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris, last_user_input_time, app_data_dir) VALUES
+		('a-pbtxt', 'Archived by pbtxt', 5, '2026-12-09 10:00:00+00:00', '[]', '2026-12-09 10:00:00+00:00', 'antigravity'),
+		('a-unarchived', 'Unarchived despite stale FTS', 5, '2026-12-09 09:00:00+00:00', '[]', '2026-12-09 09:00:00+00:00', 'antigravity'),
+		('a-fts', 'Archived by FTS fallback', 5, '2026-12-09 08:00:00+00:00', '[]', '2026-12-09 08:00:00+00:00', 'antigravity');
+	INSERT INTO conversations_fts (conversation_id, chunk_index, last_modified_time, archived, title, workspace, user_body) VALUES
+		('a-unarchived', 0, '2026-12-09 09:00:00+00:00', 1, 'Unarchived', '', 'hello'),
+		('a-fts', 0, '2026-12-09 08:00:00+00:00', 1, 'Archived FTS', '', 'hello');
+	`)
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	db.Close()
+
+	_ = os.WriteFile(filepath.Join(appHome, "annotations", "a-pbtxt.pbtxt"), []byte(`title:"T1"  archived:true`), 0o644)
+	_ = os.WriteFile(filepath.Join(appHome, "annotations", "a-unarchived.pbtxt"), []byte(`title:"T2"`), 0o644)
+
+	sessions, err := LoadSessions("", appHome, true)
+	if err != nil {
+		t.Fatalf("LoadSessions failed: %v", err)
+	}
+	got := make(map[string]bool, len(sessions))
+	for _, s := range sessions {
+		got[s.ID] = s.Archived
+	}
+	if !got["a-pbtxt"] {
+		t.Fatalf("expected a-pbtxt Archived=true")
+	}
+	if got["a-unarchived"] {
+		t.Fatalf("expected a-unarchived Archived=false when pbtxt exists without archived:true")
+	}
+	if !got["a-fts"] {
+		t.Fatalf("expected a-fts Archived=true via FTS fallback")
+	}
+}

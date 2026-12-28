@@ -812,6 +812,7 @@ func printSessionsJSON(sessions []model.Session) error {
 		SizeBytes    int64    `json:"size_bytes"`
 		LastModified string   `json:"last_modified"`
 		IsCLI        bool     `json:"is_cli"`
+		Archived     bool     `json:"archived,omitempty"`
 	}
 	out := make([]item, 0, len(sessions))
 	for _, s := range sessions {
@@ -834,6 +835,7 @@ func printSessionsJSON(sessions []model.Session) error {
 			SizeBytes:     s.Raw.DiskSizeBytes,
 			LastModified:  mod,
 			IsCLI:         s.IsCLI,
+			Archived:      s.IsArchived,
 		})
 	}
 	enc := json.NewEncoder(os.Stdout)

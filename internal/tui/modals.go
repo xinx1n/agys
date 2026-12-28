@@ -26,6 +26,7 @@ const (
 	modalSection
 	modalFilter
 	modalDir
+	modalProject
 	modalInput
 	modalPaths
 	modalMaint
@@ -727,8 +728,8 @@ func (m *Model) openFilterModal() {
 }
 
 func (m *Model) filterOptionCount() int {
-	// 6 fixed rows (pinned, running, missingDir, includeApp, showEmpty, timeWindow) + tags + 1 reset
-	return 7 + len(m.filterModal.AllTags)
+	// 7 fixed rows (pinned, running, missingDir, includeApp, showEmpty, timeWindow, archived) + tags + 1 reset
+	return 8 + len(m.filterModal.AllTags)
 }
 
 func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -746,6 +747,7 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filter.DesktopMode = d.DesktopMode
 		m.filter.ShowEmpty = d.ShowEmpty
 		m.filter.TimeWindow = d.TimeWindow
+		m.filter.ArchivedFilter = d.ArchivedFilter
 		m.filter.SelectedTags = append([]string(nil), d.SelectedTags...)
 		m.activeModal = modalNone
 
@@ -781,7 +783,8 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "left", "h":
-		if m.filterModal.Cursor == 5 {
+		switch m.filterModal.Cursor {
+		case 5:
 			switch m.filterModal.Draft.TimeWindow {
 			case "":
 				m.filterModal.Draft.TimeWindow = "30d"
@@ -792,11 +795,16 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			case "30d":
 				m.filterModal.Draft.TimeWindow = "7d"
 			}
+		case 6:
+			m.filterModal.Draft.ArchivedFilter = prevArchivedFilter(m.filterModal.Draft.ArchivedFilter)
 		}
 		return m, nil
 	case "right", "l":
-		if m.filterModal.Cursor == 5 {
+		switch m.filterModal.Cursor {
+		case 5:
 			m.filterModal.Draft.TimeWindow = nextTimeWindow(m.filterModal.Draft.TimeWindow)
+		case 6:
+			m.filterModal.Draft.ArchivedFilter = nextArchivedFilter(m.filterModal.Draft.ArchivedFilter)
 		}
 		return m, nil
 	case "r":
@@ -817,8 +825,10 @@ func (m Model) updateFilterModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filterModal.Draft.ShowEmpty = !m.filterModal.Draft.ShowEmpty
 		case 5:
 			m.filterModal.Draft.TimeWindow = nextTimeWindow(m.filterModal.Draft.TimeWindow)
+		case 6:
+			m.filterModal.Draft.ArchivedFilter = nextArchivedFilter(m.filterModal.Draft.ArchivedFilter)
 		default:
-			tagIdx := idx - 6
+			tagIdx := idx - 7
 			if tagIdx >= 0 && tagIdx < len(m.filterModal.AllTags) {
 				tag := m.filterModal.AllTags[tagIdx].Tag
 				toggleDraftTag(&m.filterModal.Draft, tag)
@@ -844,12 +854,35 @@ func nextTimeWindow(cur string) string {
 	}
 }
 
+func nextArchivedFilter(cur string) string {
+	switch cur {
+	case "":
+		return "active"
+	case "active":
+		return "archived"
+	default:
+		return ""
+	}
+}
+
+func prevArchivedFilter(cur string) string {
+	switch cur {
+	case "":
+		return "archived"
+	case "archived":
+		return "active"
+	default:
+		return ""
+	}
+}
+
 func resetDraftFilters(d *model.FilterState) {
 	d.PinnedOnly = false
 	d.RunningOnly = false
 	d.MissingDirOnly = false
 	d.ShowEmpty = false
 	d.TimeWindow = ""
+	d.ArchivedFilter = ""
 	d.SelectedTags = nil
 }
 
@@ -916,6 +949,28 @@ func (m Model) renderFilterModal() string {
 	}
 	sb.WriteString(timeRail + strings.Join(pills, " ") + "\n")
 
+	// Archive status inline segmented pills
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Archive Status", "归档状态")) + "\n")
+	archFocused := m.filterModal.Cursor == 6
+	archRail := "  "
+	if archFocused {
+		archRail = m.theme.AccentRail.Render("┃") + " "
+	}
+	archOptions := []struct{ val, label string }{
+		{"", i18n.T("All", "全部")},
+		{"active", i18n.T("Active", "未归档")},
+		{"archived", i18n.T("Archived", "已归档")},
+	}
+	var archPills []string
+	for _, opt := range archOptions {
+		if draft.ArchivedFilter == opt.val {
+			archPills = append(archPills, m.theme.HeaderPillOn.Render(opt.label))
+		} else {
+			archPills = append(archPills, m.theme.HeaderPill.Render(opt.label))
+		}
+	}
+	sb.WriteString(archRail + strings.Join(archPills, " ") + "\n")
+
 	if len(m.filterModal.AllTags) > 0 {
 		sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Filter by Tags", "标签筛选")) + "\n")
 		for ti, tc := range m.filterModal.AllTags {
@@ -926,11 +981,11 @@ func (m Model) renderFilterModal() string {
 					break
 				}
 			}
-			sb.WriteString(renderToggle(6+ti, fmt.Sprintf("#%s (%d)", tc.Tag, tc.Count), active) + "\n")
+			sb.WriteString(renderToggle(7+ti, fmt.Sprintf("#%s (%d)", tc.Tag, tc.Count), active) + "\n")
 		}
 	}
 
-	resetIdx := 6 + len(m.filterModal.AllTags)
+	resetIdx := 7 + len(m.filterModal.AllTags)
 	resetRail := "  "
 	if m.filterModal.Cursor == resetIdx {
 		resetRail = m.theme.AccentRail.Render("┃") + " "
@@ -939,7 +994,7 @@ func (m Model) renderFilterModal() string {
 		sb.WriteString("\n" + resetRail + m.theme.MutedText.Render(i18n.T("Reset all filters", "重置以上所有筛选条件")) + "\n")
 	}
 
-	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Space toggle · ←/→ time · r reset · Enter apply · Esc cancel", "Space 勾选 · ←/→ 时间 · r 重置 · Enter 确认 · Esc 取消")))
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Space toggle · ←/→ switch · r reset · Enter apply · Esc cancel", "Space 勾选 · ←/→ 切换 · r 重置 · Enter 确认 · Esc 取消")))
 	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
@@ -1269,6 +1324,213 @@ func (m Model) renderDirModal() (string, int) {
 	}
 	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("Tab complete · ↑/↓ select · Enter next · Esc cancel", "Tab 补全目录 · ↑/↓ 选择 · Enter 下一步 · Esc 取消")))
 	return m.theme.ModalBox.Width(w).Render(sb.String()), cursorOff
+}
+
+// --- Move to Desktop Project Modal (P) ---
+
+type projectModalOption struct {
+	ID   string
+	Name string
+	Dirs []string
+}
+
+type projectModalState struct {
+	SessionIDs       []string
+	Title            string
+	CurrentProjectID string
+	IsBatch          bool
+	Options          []projectModalOption
+	Cursor           int
+}
+
+func (m *Model) openProjectModal() {
+	if !m.filter.DesktopMode {
+		m.setToastImmediate(i18n.T("Only Desktop mode supports moving projects (press a to switch)", "仅 Desktop 模式支持移动所属项目（按 a 切换到 Desktop）"), true)
+		return
+	}
+
+	var state projectModalState
+	if g, ok := m.selectedGroupHeader(); ok {
+		var ids []string
+		for _, s := range g.Sessions {
+			if !s.IsCLI {
+				ids = append(ids, s.Raw.ID)
+				if state.CurrentProjectID == "" && s.Raw.ProjectID != "" {
+					state.CurrentProjectID = s.Raw.ProjectID
+				}
+			}
+		}
+		if len(ids) == 0 {
+			m.setToastImmediate(i18n.T("No Desktop sessions in this group", "该项目组内没有 Desktop 会话"), true)
+			return
+		}
+		state.IsBatch = true
+		state.SessionIDs = ids
+		state.Title = i18n.Tf("Group %s (%d sessions)", "项目组 %s (%d 条会话)", g.Name, len(ids))
+	} else if s, ok := m.selectedSession(); ok && !s.IsCLI {
+		state.SessionIDs = []string{s.Raw.ID}
+		state.Title = s.DisplayTitle
+		state.CurrentProjectID = s.Raw.ProjectID
+	} else {
+		m.setToastImmediate(i18n.T("Select a Desktop session first", "请先选中一条 Desktop 会话"), true)
+		return
+	}
+
+	projects, _ := agy.LoadDesktopProjects(agy.DefaultProjectsDir(config.ExpandHome(m.cfg.AppHome)))
+	for _, p := range projects {
+		if p.HasExistingDir() || p.ID == state.CurrentProjectID {
+			state.Options = append(state.Options, projectModalOption{
+				ID:   p.ID,
+				Name: p.Name,
+				Dirs: p.Dirs,
+			})
+		}
+	}
+	if state.IsBatch || (state.CurrentProjectID != "" && state.CurrentProjectID != agy.OutsideOfProjectID) {
+		state.Options = append(state.Options, projectModalOption{
+			ID:   agy.OutsideOfProjectID,
+			Name: i18n.T("Detach from project (No project)", "移出项目（无项目）"),
+		})
+	}
+
+	if state.CurrentProjectID != "" && state.CurrentProjectID != agy.OutsideOfProjectID {
+		for i, opt := range state.Options {
+			if opt.ID == state.CurrentProjectID {
+				state.Cursor = i
+				break
+			}
+		}
+	}
+
+	m.activeModal = modalProject
+	m.projectModal = state
+}
+
+func (m Model) updateProjectModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q", "P":
+		m.activeModal = modalNone
+		return m, nil
+	case "up", "k":
+		if m.projectModal.Cursor > 0 {
+			m.projectModal.Cursor--
+		}
+		return m, nil
+	case "down", "j":
+		if m.projectModal.Cursor < len(m.projectModal.Options)-1 {
+			m.projectModal.Cursor++
+		}
+		return m, nil
+	case "enter":
+		if len(m.projectModal.Options) == 0 {
+			return m, nil
+		}
+		opt := m.projectModal.Options[m.projectModal.Cursor]
+		cfgDir, err := config.ConfigDir()
+		if err != nil {
+			return m, m.showToast(i18n.T("Failed to get config dir: ", "获取配置目录失败: ")+err.Error(), true)
+		}
+		res, err := agy.RelocateSessions(agy.RelocateRequest{
+			CLIHome:                config.ExpandHome(m.cfg.AppHome),
+			IsDesktop:              true,
+			BackupRoot:             filepath.Join(cfgDir, "backups"),
+			SessionIDs:             m.projectModal.SessionIDs,
+			TargetProjectID:        opt.ID,
+			TargetProjectName:      opt.Name,
+			TargetDirs:             opt.Dirs,
+			IncludeOrphanSubagents: m.projectModal.IsBatch,
+		})
+		if err != nil {
+			return m, m.showToast(i18n.T("Move project failed: ", "移动项目失败: ")+err.Error(), true)
+		}
+		for _, id := range res.RelocatedIDs {
+			_ = m.metaStore.SetOverrideDir(id, "")
+		}
+		m.excerpts = make(map[string]string)
+		_ = m.reloadAllSessions()
+		m.lastDataFP = agy.DataFingerprint(config.ExpandHome(m.cfg.CLIHome), config.ExpandHome(m.cfg.AppHome), m.filter.DesktopMode)
+		m.activeModal = modalNone
+
+		if opt.ID == agy.OutsideOfProjectID {
+			if len(res.ChildIDs) > 0 {
+				return m, m.showToast(i18n.Tf("✓ Detached %d sessions (+%d subagents · reopen App · backup: %s)", "✓ 已将 %d 条会话移出项目（含 %d 条子会话 · 重启 App 生效 · 备份: %s）", len(res.RelocatedIDs), len(res.ChildIDs), res.BackupID), false)
+			}
+			return m, m.showToast(i18n.Tf("✓ Detached %d sessions (reopen App · backup: %s)", "✓ 已将 %d 条会话移出项目（重启 App 生效 · 备份: %s）", len(res.RelocatedIDs), res.BackupID), false)
+		}
+		if len(res.ChildIDs) > 0 {
+			return m, m.showToast(i18n.Tf("✓ Moved to %s (+%d subagents · reopen App · backup: %s)", "✓ 已移动到项目「%s」（含 %d 条子会话 · 重启 App 生效 · 备份: %s）", opt.Name, len(res.ChildIDs), res.BackupID), false)
+		}
+		return m, m.showToast(i18n.Tf("✓ Moved to %s (reopen App · backup: %s)", "✓ 已移动到项目「%s」（重启 App 生效 · 备份: %s）", opt.Name, res.BackupID), false)
+	}
+	return m, nil
+}
+
+func (m Model) renderProjectModal() string {
+	w := min(70, max(46, m.width-8))
+	innerW := max(24, w-6)
+	var sb strings.Builder
+	hdrPrefix := i18n.T("Move to Desktop Project — ", "移动所属项目 — ")
+	sb.WriteString(m.theme.SectionHeader.Render(hdrPrefix+truncateWidth(m.projectModal.Title, max(12, innerW-lipgloss.Width(hdrPrefix)))) + "\n")
+	sb.WriteString(m.theme.Divider.Render(strings.Repeat("─", innerW)) + "\n\n")
+
+	maxShow := 10
+	start := 0
+	if m.projectModal.Cursor >= maxShow {
+		start = m.projectModal.Cursor - maxShow + 1
+	}
+	end := min(len(m.projectModal.Options), start+maxShow)
+
+	for i := start; i < end; i++ {
+		opt := m.projectModal.Options[i]
+		if opt.ID == agy.OutsideOfProjectID && i > start {
+			sb.WriteString("\n")
+		}
+		focused := i == m.projectModal.Cursor
+		rail := "  "
+		if focused {
+			rail = m.theme.AccentRail.Render("┃") + " "
+		}
+		dot := m.theme.MutedText.Render("○")
+		if opt.ID == m.projectModal.CurrentProjectID {
+			dot = lipgloss.NewStyle().Foreground(m.theme.Accent).Render("●")
+		}
+
+		rightHint := ""
+		if len(opt.Dirs) == 1 {
+			rightHint = config.ContractHome(opt.Dirs[0])
+		} else if len(opt.Dirs) > 1 {
+			rightHint = i18n.Tf("%d folders", "%d 个目录", len(opt.Dirs))
+		}
+		if len([]rune(rightHint)) > 26 {
+			rightHint = truncateWidth(rightHint, 26)
+		}
+		hintTag := ""
+		hintW := 0
+		if rightHint != "" {
+			hintTag = m.theme.MutedText.Render(rightHint)
+			hintW = lipgloss.Width(hintTag)
+		}
+
+		nameMax := max(12, innerW-lipgloss.Width(rail)-lipgloss.Width(dot)-1-hintW-2)
+		nameTxt := truncateWidth(opt.Name, nameMax)
+		var leftStr string
+		if focused {
+			leftStr = rail + dot + " " + m.theme.TitleSelected.Render(nameTxt)
+		} else if opt.ID == agy.OutsideOfProjectID {
+			leftStr = rail + dot + " " + m.theme.MutedText.Render(nameTxt)
+		} else {
+			leftStr = rail + dot + " " + m.theme.Title.Render(nameTxt)
+		}
+		if hintTag != "" {
+			gap := max(1, innerW-lipgloss.Width(leftStr)-hintW)
+			sb.WriteString(leftStr + strings.Repeat(" ", gap) + hintTag + "\n")
+		} else {
+			sb.WriteString(leftStr + "\n")
+		}
+	}
+
+	sb.WriteString("\n" + m.theme.MutedText.Render(i18n.T("↑/↓ select · Enter move · Esc cancel", "↑/↓ 选择 · Enter 移动 · Esc 取消")))
+	return m.theme.ModalBox.Width(w).Render(sb.String())
 }
 
 // --- Single-line Input Modal (Rename / Alias / Note) ---
@@ -1722,7 +1984,7 @@ func (m Model) renderHelpModal() string {
 		{"o", i18n.T("Open dir in Finder", "在 Finder 中打开目录")},
 		{"R", i18n.T("Rename / set alias", "重命名对话 / 别名")},
 		{"n", i18n.T("Edit session note", "编辑会话备注")},
-		{"p", i18n.T("Pin / unpin session", "置顶 / 取消置顶")},
+		{"p / P", i18n.T("Pin / move Desktop project", "置顶 / 移动 Desktop 项目")},
 		{"x", i18n.T("Compact or delete", "压缩或删除会话")},
 	}
 
