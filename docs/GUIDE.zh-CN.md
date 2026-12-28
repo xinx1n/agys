@@ -37,7 +37,7 @@
 ## 2. 视图与导航
 
 - **双视图切换（`m` / `M`）**：
-  - **项目分组视图（默认）**：按关联目录汇集会话（启动时自动把当前终端目录所属项目置顶并标注 `当前`），项目标题行显示项目名、分区圆点、会话数量与父路径；内部 subagent 会话会自动过滤，不平铺干扰列表；
+  - **项目分组视图（默认）**：按关联目录汇集会话（启动时自动把当前终端目录所属项目置顶并标注 `当前`），项目标题行显示项目名、分区圆点、会话数量与父路径；内部 subagent 会话会自动过滤，不平铺干扰列表；已归档会话会在列表与右侧详情面板中标注 `已归档`（Desktop 会话详情同时显示 `所属项目`）；
   - **时间线视图**：所有会话按排序规则平铺展示。
   - 当前视图偏好会自动记忆，下次启动 `agys` 自动恢复。
 - **项目组折叠与记忆**：
@@ -94,9 +94,10 @@
 按 `Ctrl+F` 切换至 **FTS5 全文模式**，直接检索历史对话中的用户提问与助手回复（同时支持中英文），右侧详情面板会高亮展示命中上下文片段。
 
 ### 高级筛选抽屉（`f`）与清空（`Ctrl+L`）
-按 `f` 打开高级筛选抽屉（草稿模式，`Space` 勾选/取消、`←`/`→` 切时间、`r` 重置草稿，`Enter` 应用并关闭，`Esc`/`q`/`f` 放弃本次改动并关闭）：
+按 `f` 打开高级筛选抽屉（草稿模式，`Space` 勾选/切换、`←`/`→` 切换时间与归档状态、`r` 重置草稿，`Enter` 应用并关闭，`Esc`/`q`/`f` 放弃本次改动并关闭）：
 - 仅显示置顶（Pinned）/ 仅显示运行中（Running）/ 仅显示目录已失效 / 切换到 Desktop 会话（按 `a` 切换）/ 显示空白会话（0 步占位记录）；
 - 时间范围分段胶囊（`全部` / `24h` / `7d` / `30d`，支持 `←`/`→` 切换）；
+- 归档状态分段胶囊（`全部` / `未归档` / `已归档`，支持 `Space` 或 `←`/`→` 切换，生效后搜索栏同步显示筛选标签）；
 - 多选标签过滤；
 - 日常视图中按 `Ctrl+L` 一键清空搜索与全部筛选。
 
@@ -114,7 +115,11 @@
    - **`[1] 直接修改 agy / Desktop 关联目录`（推荐）**：直接更新 `IDLE` 状态 CLI 或 Desktop 会话在 `conversations/<id>.db`、`conversation_summaries.db` 与 `jetbox_summaries_proto.pb` / `agyhub_summaries_proto.pb` 中的目录路径（不移动磁盘上的项目文件夹，支持项目组**批量修改**；`RUNNING` 状态会话会被拦截）。Desktop 会话会同步匹配或新建 `~/.gemini/config/projects/<uuid>.json` 并更新 `project_id`（修改后需重启 Antigravity App 生效）；同时会**自动联动迁移**下属 subagent 与 `conversation_parents` 侧边追问子对话（整组批量修改时还会顺带迁移同原目录下无父 ID 的孤立 `self` 子会话）。改写前自动将相关文件（含新建的项目 JSON）完整备份至 `~/.config/agys/backups/<备份ID>/`。
    - **`[2] 仅在 agys 内映射`**：不改动原库文件，仅在 `agys` 中记录映射目录（CLI 恢复会话时自动附带 `--add-dir <目录>`，Desktop 仅在 `agys` 内切换分组目录）。
    - **`[3] 清除 agys 目录映射`**：仅在已设置过 `[2]` 时显示，清除映射并恢复原目录。
-3. **备份与回滚**：
+3. **移动 Desktop 所属项目（`P`，仅 Desktop 模式）**：
+   - 在 Desktop 模式下选中会话或项目标题行按 `P`（`Shift+P`），可将其绑定/移动到任意已有的 Desktop 项目（支持多文件夹项目），或选择「移出项目（`outside-of-project`）」；
+   - 自动过滤磁盘目录已不存在的失效项目，联动迁移下属 subagent / 侧边追问子对话，并在写入前完整备份至 `~/.config/agys/backups/`。
+   > **提示**：对 **Desktop 会话**执行 `d` 或 `P` 前，建议先退出 Antigravity Desktop（或修改后立即重启），以免软件内存缓存写回旧数据。
+4. **备份与回滚**：
    ```bash
    agys rollback              # 列出所有目录修改备份
    agys rollback --latest     # 回滚最近一次修改
@@ -183,7 +188,8 @@
 | `t` | 打开标签管理弹窗 |
 | `g` | 打开分区管理弹窗（归类 / 加规则 / 新建 / 删除分区） |
 | `d` | 打开修改会话目录弹窗（直接改 `agy` / 仅 `agys` 映射 / 批量修改） |
-| `p` / `R` / `n`（`N`） | 置顶 / 重命名（同步 `agy` 或仅别名）/ 编辑备注 |
+| `p` / `P` | 置顶 / 移动 Desktop 所属项目或移出项目（仅 Desktop，支持整组批量） |
+| `R` / `n`（`N`） | 重命名（同步 `agy` 或仅别名）/ 编辑备注 |
 | `x` | 打开会话维护弹窗（压缩或永久删除） |
 
 ---
@@ -199,6 +205,7 @@ agys [--desktop] [-s <section-id>] [--dir-file <path>]
 ```bash
 agys ls [-s <section-id>] [--tag <tag>] [-q <query>] [--desktop] [--sort modified|user|size|steps] [--asc] [--limit N] [--json]
 ```
+> `--json` 输出会对已归档会话附加 `"archived": true`。
 
 ### `agys search <query>`
 ```bash
@@ -256,11 +263,11 @@ agys version                # 输出版本号、commit 与构建时间
 默认配置目录为 `~/.config/agys/`（可通过环境变量 `AGYS_CONFIG_DIR` 覆盖）：
 - `config.toml`：分区定义与路径 Glob 规则、数据源偏好（`default_source = "cli" | "desktop"`）、`open_command` 等；
 - `meta.db`：SQLite Sidecar 库，存储标签、备注、别名、置顶、手动分区覆盖、逻辑目录映射及 TUI 折叠/视图状态；
-- `backups/`：每次执行 `d` 直接修改 `agy` 关联目录前自动生成的完整快照与 `manifest.json`。
+- `backups/`：每次执行 `d` / `P` 直接修改 `agy` / Desktop 关联目录或所属项目前自动生成的完整快照与 `manifest.json`。
 
 ### 读写边界与支持平台
 - **只读机制**：浏览、搜索与后台同步均以 SQLite 只读模式（`mode=ro` + `_query_only=1`）读取 `~/.gemini/antigravity-cli/` 与 `~/.gemini/antigravity/`，零写入；
-- **显式写入**：仅在主动执行 `d` 直接修改目录（写前快照备份）、`R` 原生重命名（事务 + 原子写，也可按 `Tab` 切为仅 `agys` 别名）或 `x`（仅 CLI，透传官方 `agy conversations compact / clean`）时才会改动原库数据；
+- **显式写入**：仅在主动执行 `d` / `P` 直接修改目录或 Desktop 所属项目（写前快照备份）、`R` 原生重命名（事务 + 原子写，也可按 `Tab` 切为仅 `agys` 别名）或 `x`（仅 CLI，透传官方 `agy conversations compact / clean`）时才会改动原库数据；
 - **支持平台**：macOS（`arm64` / `amd64`）与 Linux（`amd64` / `arm64`），暂不支持 Windows。
 
 `config.toml` 示例：

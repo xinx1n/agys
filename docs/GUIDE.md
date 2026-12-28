@@ -23,7 +23,7 @@ This guide covers all TUI interactions, workflows, keybindings, inline search sy
 
 `agys` reads Antigravity CLI (`agy`) and Desktop (`~/.gemini/antigravity/`) metadata (`conversation_summaries.db`, `annotations/*.pbtxt`, `conversations/*.db`) while automatically filtering out internal subagents, and keeps all user annotations in its own SQLite sidecar (`~/.config/agys/meta.db`) and `~/.config/agys/config.toml`:
 - **Safe by default**: Daily browsing, tagging, pinning, aliasing, and filtering never write to `agy` files.
-- **Explicit write-back when desired**: Native `agy` storage is only modified when you confirm updating a session's directory (`d`), native rename (`R` / `agys rename`), or maintenance (`x` compact/delete).
+- **Explicit write-back when desired**: Native `agy` storage is only modified when you confirm updating a session's directory (`d`), moving a Desktop project (`P`), native rename (`R` / `agys rename`), or maintenance (`x` compact/delete).
 - **Automatic language detection**: Detects English or Simplified Chinese from `--lang`, `AGYS_LANG`, `config.toml`, POSIX `LC_*`/`LANG`, and macOS `AppleLanguages` (even when terminal `LANG` is neutral `C.UTF-8`).
 
 ---
@@ -31,7 +31,7 @@ This guide covers all TUI interactions, workflows, keybindings, inline search sy
 ## 2. Dual Views & Section Tabs
 
 - **Top Section Tabs**: Switch with `1`..`9`, `Tab` / `Shift+Tab`, or mouse click (`All` / `Work` / `Personal` / `Temp` / ... / `Unassigned`).
-- **Projects View (default)**: Aggregates sessions by workspace directory, prioritizing the current terminal directory's project group first (`current` badge), keeping pinned groups up front and `(No workspace)` last. Group headers show the folder name, section dot, parent directory, and session count (`N`).
+- **Projects View (default)**: Aggregates sessions by workspace directory, prioritizing the current terminal directory's project group first (`current` badge), keeping pinned groups up front and `(No workspace)` last. Group headers show the folder name, section dot, parent directory, and session count (`N`). Archived sessions display an `Archived` badge in both the list and inspector (Desktop inspector also shows the `Project` row).
   - `Space` or `Enter` on a group header folds/unfolds it.
   - `z` / `Z` folds / unfolds all groups and persists state in `meta.db`.
   - `←` / `h` on a child session jumps up to its parent group header.
@@ -58,7 +58,7 @@ Tokens can be freely combined with spaces:
 
 ### Search Autocomplete & Filter Drawer (`f`)
 - Typing `#`, `@`, or `sec:` pops up live suggestions (`↑`/`↓` to pick, `Tab` or `Enter` to complete).
-- Press `f` to open the Filter Drawer (draft mode): `Space` toggles `Pinned only`, `Running only`, `Missing directory only`, `Desktop sessions (a to switch)`, `Show empty (0-step) sessions`, time windows (`←`/`→`), and tags (`r` resets draft filters). Press `Enter` to apply & close, or `Esc`/`q`/`f` to cancel and discard changes.
+- Press `f` to open the Filter Drawer (draft mode): `Space` toggles `Pinned only`, `Running only`, `Missing directory only`, `Desktop sessions (a to switch)`, `Show empty (0-step) sessions`, time windows (`←`/`→`), **Archive Status** (`All` / `Active` / `Archived`, via `Space` or `←`/`→`, reflected as search-bar chips), and tags (`r` resets draft filters). Press `Enter` to apply & close, or `Esc`/`q`/`f` to cancel and discard changes.
 
 ---
 
@@ -80,6 +80,8 @@ When a project folder is renamed or moved on disk, `agys` flags it with `✗ Dir
 - **Action 1 — Update directory directly (Recommended)**: Updates the recorded workspace path for `IDLE` CLI or Desktop sessions across `conversations/<id>.db`, `conversation_summaries.db`, and `jetbox_summaries_proto.pb` / `agyhub_summaries_proto.pb` without moving disk folders or creating duplicate forked sessions (`RUNNING` sessions are blocked). For Desktop sessions, it also resolves or creates the matching `~/.gemini/config/projects/<uuid>.json` and updates `project_id` (reopen Antigravity App to refresh). Relocating a session automatically cascades to its child subagents and `conversation_parents` side-question threads (and batch group relocation also includes same-directory orphan `self` subagents). Every touched file (and any newly created project JSON) is snapshotted to `~/.config/agys/backups/<backup-id>/` first and restorable via `agys rollback <backup-id>` or `agys rollback --latest`.
 - **Action 2 — Map in `agys` only**: Keeps `agy` / Desktop files untouched (on CLI, passes `--add-dir <target>` when resuming; on Desktop, regroups in `agys` only).
 - **Batch Update**: Pressing `d` on a project group header updates the directory for all sessions in that group (matching the active CLI/Desktop mode) at once.
+- **Move Desktop Project (`P`, Desktop mode only)**: Pressing `P` (`Shift+P`) on a Desktop session or project group header binds/moves it to any existing Desktop project (including multi-folder projects) or detaches it (`outside-of-project`). Missing ghost projects are filtered out, child subagents/side-question threads cascade automatically, and pre-edit snapshots are saved to `~/.config/agys/backups/` for `agys rollback`.
+  > **Tip**: Before running `d` or `P` on **Desktop sessions**, quit Antigravity Desktop first (or restart it immediately after) so in-memory caches do not overwrite the updated files.
 
 ---
 
@@ -136,7 +138,8 @@ When a project folder is renamed or moved on disk, `agys` flags it with `✗ Dir
 | `t` | Manage session tags |
 | `g` | Assign or manage sections |
 | `d` | Change session directory / map in `agys` only / batch update |
-| `p` / `R` / `n` (`N`) | Pin / rename (native `agy` or alias) / edit note |
+| `p` / `P` | Pin / move or detach Desktop project (Desktop only, supports batch on group) |
+| `R` / `n` (`N`) | Rename (native `agy` or alias) / edit note |
 | `x` | Compact or permanently delete session |
 
 ---
@@ -151,6 +154,7 @@ agys [--desktop] [-s <section-id>] [--lang auto|en|zh] [--dir-file <path>]
 ```bash
 agys ls [-s <section-id>] [--tag <tag>] [-q <query>] [--desktop] [--sort modified|user|size|steps] [--asc] [--limit N] [--json]
 ```
+> `--json` includes `"archived": true` for archived sessions.
 
 ### `agys search <query>`
 ```bash
@@ -208,11 +212,11 @@ agys version                # print version, commit, and build timestamp
 Default configuration directory is `~/.config/agys/` (overridable via `AGYS_CONFIG_DIR`):
 - `config.toml`: language preference (`language = "auto" | "en" | "zh"`), sections & path glob rules, `default_source` (`"cli"` or `"desktop"`), `open_command`.
 - `meta.db`: SQLite sidecar storing tags, notes, aliases, pins, section overrides, logical directory overrides, and TUI state (collapsed groups, view mode, sort field/direction).
-- `backups/`: automatic snapshots and `manifest.json` created before updating `agy` directories (`d`).
+- `backups/`: automatic snapshots and `manifest.json` created before updating `agy` directories (`d`) or Desktop projects (`P`).
 
 ### Read/Write Boundaries & Platforms
 - **Read-only by default**: Browsing, searching, and background sync open `~/.gemini/antigravity-cli/` and `~/.gemini/antigravity/` with SQLite read-only mode (`mode=ro` + `_query_only=1`).
-- **Explicit writes only**: Native files are only modified when you explicitly trigger `d` direct directory update (pre-edit snapshot backup), `R` native rename (transaction + atomic write, or press `Tab` for `agys`-only alias), or `x` (CLI only, delegates to `agy conversations compact / clean`).
+- **Explicit writes only**: Native files are only modified when you explicitly trigger `d` direct directory update or `P` Desktop project move (pre-edit snapshot backup), `R` native rename (transaction + atomic write, or press `Tab` for `agys`-only alias), or `x` (CLI only, delegates to `agy conversations compact / clean`).
 - **Supported platforms**: macOS (`arm64` / `amd64`) and Linux (`amd64` / `arm64`); Windows is not currently supported.
 
 Example `config.toml`:

@@ -23,7 +23,7 @@ Fast fuzzy & FTS5 search, project grouping, sections & tags, and safe session di
 ## Key Features
 
 - **Project-Grouped & Timeline Views**: Automatically groups sessions by workspace directory with persistent fold states (prioritizing the current terminal directory's project group first with a `current` badge), or press `m` to toggle a chronological timeline.
-- **CLI ↔ Desktop Switching (`a`) & Subagent Filtering**: Press `a` (or pass `--desktop`) to switch cleanly between Antigravity CLI and Antigravity Desktop sessions with internal subagents filtered out. Desktop mode supports FTS5 search, tags/sections/notes, native rename (`R`), and direct directory relocation (`d`).
+- **CLI ↔ Desktop Switching (`a`) & Subagent Filtering**: Press `a` (or pass `--desktop`) to switch cleanly between Antigravity CLI and Antigravity Desktop sessions with internal subagents filtered out. Desktop mode supports FTS5 search, tags/sections/notes, native rename (`R`), direct directory relocation (`d`), moving/detaching Desktop projects (`P`, including multi-folder projects), and archived status display/filtering (`f`).
 - **Sections + Tags Organization**: Auto-classify `Work / Personal / Temp` in `~/.config/agys/config.toml` via path globs, create/delete sections in-TUI (`g`), and add freeform tags (`t`).
 - **Smart Search & FTS5 Full-Text**: Instant fuzzy search with inline syntax (`#tag`, `@path`, `sec:section`, `ft:body`) and `Tab` autocomplete, plus `Ctrl+F` to toggle SQLite FTS5 conversation body search.
 - **Safe Session Directory Updates & Backup Rollback**: When a folder is renamed or moved, press `d` to auto-detect nearby sibling folders with `Tab` disk completion (excluding missing paths from existing project candidates). Update `IDLE` CLI or Desktop sessions' recorded directory directly—without moving disk folders, syncing Desktop project configs in `~/.gemini/config/projects/`, cascading to child subagents/side-question threads, backed up to `~/.config/agys/backups/` beforehand and restorable via `agys rollback`—or map it in `agys` only with zero writes to `agy`.
@@ -78,10 +78,10 @@ eval "$(agys config shell-init)"
 | `Enter` | CLI: `cd` into workspace and run `agy --resume` · Desktop: copy title & open Antigravity App (on header: fold/unfold) |
 | `m` / `z` / `a` | Toggle Projects ↔ Timeline view / fold or unfold all / switch `CLI` ↔ `Desktop` |
 | `/` / `Ctrl+F` | Live fuzzy search (`Tab` completes `#`/`@`/`sec:`) / toggle FTS5 body search |
-| `f` / `s` / `S` / `v` | Filter drawer (`Space` toggle, `Enter` apply, `Esc` cancel) / sort picker / flip sort order / toggle detail pane |
+| `f` / `s` / `S` / `v` | Filter drawer (`Space` toggle, `←/→` time & archive, `Enter` apply, `Esc` cancel) / sort picker / flip sort order / toggle detail pane |
 | `y` / `c` / `o` | Copy workspace path / copy `cd '<path>'` / open directory in Finder |
 | `t` / `g` / `d` | Manage tags / assign, create, or delete sections / change session directory or map in `agys` |
-| `p` / `R` / `n` / `x` | Pin / rename conversation (native `agy` title or alias) / edit note / compact or delete |
+| `p` / `P` / `R` / `n` / `x` | Pin / move Desktop project (Desktop only) / rename conversation (native `agy` title or alias) / edit note / compact or delete |
 | `r` / `u` / `?` / `q` | Refresh session list & quota / model quota overview / open full cheatsheet / quit |
 
 > For the complete keybinding table, inline search syntax, directory update internals, CLI subcommands, and configuration reference, see: 👉 **[Full User Guide (docs/GUIDE.md)](docs/GUIDE.md)**
@@ -105,9 +105,9 @@ eval "$(agys config shell-init)"
 | **Model Quota (`u`)** | Calls official `agy usage --json`, caches in `meta.db` | **Read-only**; never touches credentials or private endpoints | Zero tokens consumed; falls back to official `agy -p /usage` on older CLIs |
 | **Compact / Delete (`x`)** | Delegates to official `agy` CLI (disabled on Desktop) | Runs `agy conversations compact / clean` | Uses official commands (double-confirm delete; `agy` manages compact backups) |
 | **Native Rename (`R` / `agys rename`)** | `annotations/*.pbtxt`, index DB & summary cache (`jetbox_summaries_proto.pb` / `agyhub_summaries_proto.pb`) | Updates session title (or press `Tab` for `agys`-only alias, zero writes) | SQLite transaction + atomic temp-file replacement |
-| **Direct Directory Update (`d`)** | `IDLE` CLI & Desktop session DBs, index DB, and Desktop project JSON | Replaces old workspace URI / project ID & cascades child subagents; never moves disk folders | Blocks `RUNNING` sessions + full pre-edit snapshot in `~/.config/agys/backups/` for `agys rollback` |
+| **Direct Directory (`d`) / Desktop Project (`P`)** | `IDLE` CLI & Desktop session DBs, index DB, and Desktop project JSON | Replaces old workspace URI / project ID & cascades child subagents (`P` supports multi-folder project binding & detaching to `outside-of-project`); never moves disk folders | Blocks `RUNNING` sessions + full pre-edit snapshot in `~/.config/agys/backups/` for `agys rollback` |
 
-> **Note**: Pre-edit snapshots from `d` include `agy`'s global index DB (`conversation_summaries.db`). If anything looks wrong, run `agys rollback` promptly so newer session index entries are not overwritten. To keep `agy` files **100% untouched**, choose **Map in `agys` only** (`d`) and **Alias only** (`R`).
+> **Note**: Pre-edit snapshots from `d` / `P` include `agy`'s global index DB (`conversation_summaries.db`). If anything looks wrong, run `agys rollback` promptly so newer session index entries are not overwritten. Before running `d` or `P` on **Desktop sessions**, it is recommended to quit Antigravity Desktop first (or restart it immediately after) so in-memory caches do not overwrite the updated files. To keep `agy` files **100% untouched**, choose **Map in `agys` only** (`d`) and **Alias only** (`R`).
 
 ## Supported Platforms
 
